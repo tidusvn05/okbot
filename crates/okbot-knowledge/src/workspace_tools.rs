@@ -23,7 +23,8 @@ workspace (a group whose work the bot tracks; its threads are projects). Use the
 the group's work: tasks and subtasks with status (todo, doing, blocked, review, done, dropped), \
 progress, assignees (members' names), due dates and priority. Create an item only when someone asks \
 or clearly agrees on one; check work_list first so nothing is added twice. Due dates are \
-YYYY-MM-DD in the workspace's time zone. Answer with the items' ids and one line each.";
+YYYY-MM-DD in the workspace's time zone. A meeting is an item with `starts` (its assignees attend). \
+decision_add records what the group agreed on. Answer with the items' ids and one line each.";
 
 /// The workspace tools' definitions.
 pub(crate) fn tools() -> Vec<Tool> {
@@ -62,6 +63,7 @@ pub(crate) fn tools() -> Vec<Tool> {
                     "description": {"type": "string"},
                     "assignees": {"type": "array", "items": {"type": "string"}, "description": "Members' names."},
                     "due": {"type": "string", "description": "YYYY-MM-DD."},
+                    "starts": {"type": "string", "description": "For a meeting: YYYY-MM-DD HH:MM; its assignees attend. The bot drafts its agenda the day before and reminds them an hour before."},
                     "priority": {"type": "string", "enum": priority},
                     "status": {"type": "string", "enum": status},
                     "parent": {"type": "string", "description": "The item (`w-…`) this is a subtask of."},
@@ -82,6 +84,7 @@ pub(crate) fn tools() -> Vec<Tool> {
                     "progress": {"type": "integer", "minimum": 0, "maximum": 100},
                     "assignees": {"type": "array", "items": {"type": "string"}, "description": "The whole new list."},
                     "due": {"type": "string", "description": "YYYY-MM-DD, or empty to clear."},
+                    "starts": {"type": "string", "description": "A meeting's YYYY-MM-DD HH:MM, or empty to clear."},
                     "title": {"type": "string"},
                     "description": {"type": "string"},
                     "priority": {"type": "string", "enum": priority},
@@ -90,6 +93,15 @@ pub(crate) fn tools() -> Vec<Tool> {
                     "comment": {"type": "string", "description": "A note for the history."}
                 },
                 "required": ["id"]
+            }),
+        ),
+        tool(
+            "decision_add",
+            "Record something the group agreed on (one line), for the workspace's decision log and meeting agendas.",
+            json!({
+                "type": "object",
+                "properties": {"text": {"type": "string", "description": "What was decided, in the group's language."}},
+                "required": ["text"]
             }),
         ),
     ]
@@ -123,6 +135,18 @@ fn date(value: &str) -> Result<Date, String> {
         .map_err(|_| format!("`{value}` is not a date; write YYYY-MM-DD"))
 }
 
+/// `YYYY-MM-DD HH:MM` in the bot's time zone.
+fn start_time(k: &Knowledge, value: &str) -> Result<jiff::Timestamp, String> {
+    let value = value.trim().replace('T', " ");
+    let civil: jiff::civil::DateTime = value
+        .parse()
+        .map_err(|_| format!("`{value}` is not a time; write YYYY-MM-DD HH:MM"))?;
+    civil
+        .to_zoned(k.timezone().clone())
+        .map(|z| z.timestamp())
+        .map_err(|e| e.to_string())
+}
+
 fn parsed<T: std::str::FromStr<Err = String>>(
     args: &Map<String, Value>,
     key: &str,
@@ -142,6 +166,9 @@ pub(crate) fn line(w: &Workspace, item: &WorkItem) -> String {
     }
     if let Some(due) = item.due {
         parts.push(format!("due {due}"));
+    }
+    if let Some(starts) = item.starts {
+        parts.push(format!("🗓 meeting {starts}"));
     }
     if item.priority != Priority::Normal {
         parts.push(item.priority.to_string());
@@ -261,6 +288,10 @@ pub(crate) async fn call(
                     .filter(|d| !d.trim().is_empty())
                     .map(date)
                     .transpose()?,
+                starts: str_arg(args, "starts")
+                    .filter(|d| !d.trim().is_empty())
+                    .map(|d| start_time(k, d))
+                    .transpose()?,
                 parent: str_arg(args, "parent").map(str::to_string),
                 project: str_arg(args, "project").map(str::to_string).or_else(|| {
                     // In a thread, an item without a parent joins that thread's project.
@@ -298,6 +329,9 @@ pub(crate) async fn call(
                 due: optional("due")
                     .map(|d| d.as_deref().map(date).transpose())
                     .transpose()?,
+                starts: optional("starts")
+                    .map(|d| d.as_deref().map(|d| start_time(k, d)).transpose())
+                    .transpose()?,
                 project: None,
                 labels: strings(args, "labels"),
                 spec: optional("spec"),
@@ -308,6 +342,21 @@ pub(crate) async fn call(
                 .await
                 .map_err(|e| e.to_string())?;
             Ok(format!("Updated {}", line(&w, &item)))
+        }
+        "decision_add" => {
+            let text = str_arg(args, "text").unwrap_or_default().trim().to_string();
+            k.add_decision(
+                &w,
+                okbot_core::Decision {
+                    at: jiff::Timestamp::now(),
+                    by,
+                    project: here,
+                    text: text.clone(),
+                },
+            )
+            .await
+            .map_err(|e| e.to_string())?;
+            Ok(format!("Recorded the decision: {text}"))
         }
         other => Err(format!("unknown tool {other}")),
     }
@@ -362,11 +411,13 @@ mod tests {
             projects: vec![Project {
                 key: "t1".into(),
                 name: "Website".into(),
+                own_room: true,
             }],
             members: Vec::new(),
             enabled_by: String::new(),
             created: jiff::Timestamp::UNIX_EPOCH,
             updated: jiff::Timestamp::UNIX_EPOCH,
+            last_morning: None,
         };
         k.save_workspace(&w).await.unwrap();
         (dir, k)

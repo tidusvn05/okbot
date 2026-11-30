@@ -80,11 +80,12 @@ fn workspace_json(w: &Workspace) -> Value {
         "reminders": w.reminders,
         "morning": w.morning,
         "admins": w.admins,
-        "projects": w.projects.iter().map(|p| json!({"key": p.key, "name": p.name})).collect::<Vec<_>>(),
+        "projects": w.projects.iter().map(|p| json!({"key": p.key, "name": p.name, "own_room": p.own_room})).collect::<Vec<_>>(),
         "members": w.members.iter().map(|m| json!({"account": m.account, "name": m.name})).collect::<Vec<_>>(),
         "enabled_by": w.enabled_by,
         "created": time(w.created),
         "updated": time(w.updated),
+        "last_morning": w.last_morning.map(|d| d.to_string()),
     })
 }
 
@@ -131,10 +132,21 @@ fn parse_workspace(v: &Value) -> Option<Workspace> {
         reminders: v.get("reminders").and_then(Value::as_bool).unwrap_or(true),
         morning: s("morning").map(str::to_string),
         admins: strings(v.get("admins")),
-        projects: pairs(v.get("projects"), "key", "name")
-            .into_iter()
-            .map(|(key, name)| Project { key, name })
-            .collect(),
+        projects: v
+            .get("projects")
+            .and_then(Value::as_array)
+            .map(|list| {
+                list.iter()
+                    .filter_map(|p| {
+                        Some(Project {
+                            key: p.get("key")?.as_str()?.to_string(),
+                            name: p.get("name")?.as_str()?.to_string(),
+                            own_room: p.get("own_room").and_then(Value::as_bool).unwrap_or(true),
+                        })
+                    })
+                    .collect()
+            })
+            .unwrap_or_default(),
         members: pairs(v.get("members"), "account", "name")
             .into_iter()
             .map(|(account, name)| Member { account, name })
@@ -142,6 +154,7 @@ fn parse_workspace(v: &Value) -> Option<Workspace> {
         enabled_by: s("enabled_by").unwrap_or_default().to_string(),
         created: parse_time(v.get("created")).unwrap_or(Timestamp::UNIX_EPOCH),
         updated: parse_time(v.get("updated")).unwrap_or(Timestamp::UNIX_EPOCH),
+        last_morning: s("last_morning").and_then(|d| d.parse().ok()),
     })
 }
 
@@ -304,6 +317,9 @@ impl Workspaces {
         if let Some(due) = item.due {
             let _ = writeln!(doc, "due: \"{due}\"");
         }
+        if let Some(starts) = item.starts {
+            let _ = writeln!(doc, "starts: {}", quote(&time(starts)));
+        }
         if let Some(parent) = &item.parent {
             let _ = writeln!(doc, "parent: {}", quote(parent));
         }
@@ -377,6 +393,7 @@ impl Workspaces {
                 .unwrap_or(Priority::Normal),
             assignees: strings(fm.get("assignees")),
             due: fm.get_str("due").and_then(|d| d.parse::<Date>().ok()),
+            starts: parse_time(fm.get("starts")),
             parent: get("parent"),
             project: get("project"),
             labels: strings(fm.get("labels")),
@@ -508,6 +525,7 @@ impl Workspaces {
             priority: new.priority.unwrap_or(Priority::Normal),
             assignees: names(new.assignees, "assignee")?,
             due: new.due,
+            starts: new.starts,
             parent,
             project,
             labels: names(new.labels, "label")?,
@@ -526,6 +544,7 @@ impl Workspaces {
     }
 
     /// Changes an item and records what changed in its history.
+    #[allow(clippy::too_many_lines, reason = "one step per field, each recorded")]
     pub(crate) fn update(
         &self,
         w: &Workspace,
@@ -594,6 +613,18 @@ impl Workspaces {
                 None => "no due date".into(),
             });
             item.due = due;
+        }
+        if let Some(starts) = change.starts
+            && starts != item.starts
+        {
+            what.push(match starts {
+                Some(t) => format!(
+                    "starts {}",
+                    t.to_zoned(self.tz.clone()).strftime("%Y-%m-%d %H:%M")
+                ),
+                None => "no start time".into(),
+            });
+            item.starts = starts;
         }
         if let Some(project) = change.project {
             let project = project
@@ -754,6 +785,7 @@ mod tests {
             projects: vec![Project {
                 key: "t1".into(),
                 name: "Website".into(),
+                own_room: true,
             }],
             members: vec![Member {
                 account: "discord:main/u1".into(),
@@ -762,6 +794,7 @@ mod tests {
             enabled_by: "discord:main/u1".into(),
             created: Timestamp::UNIX_EPOCH,
             updated: Timestamp::UNIX_EPOCH,
+            last_morning: Some("2026-12-01".parse().unwrap()),
         };
         s.save(&w).unwrap();
         (dir, s, w)

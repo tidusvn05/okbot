@@ -87,6 +87,7 @@ pub(crate) async fn find(
         } else {
             parent.name
         },
+        own_room: true,
     });
     Some((w, true))
 }
@@ -107,6 +108,7 @@ pub(crate) async fn observe(shared: &Shared, event: &InboundEvent) -> Option<Wor
         w.projects.push(Project {
             key: thread.clone(),
             name: format!("thread {}", thread.chars().take(8).collect::<String>()),
+            own_room: false,
         });
         changed = true;
     }
@@ -623,6 +625,7 @@ pub(crate) fn new_record(
         enabled_by: by.to_string(),
         created: now,
         updated: now,
+        last_morning: None,
     }
 }
 
@@ -836,6 +839,7 @@ mod tests {
             priority: Priority::Normal,
             assignees: vec!["Minh".into()],
             due: due.map(|d| d.parse().unwrap()),
+            starts: None,
             parent: None,
             project: None,
             labels: Vec::new(),

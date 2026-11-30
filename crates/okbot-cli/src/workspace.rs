@@ -342,6 +342,7 @@ mod tests {
             enabled_by: String::new(),
             created: jiff::Timestamp::UNIX_EPOCH,
             updated: jiff::Timestamp::UNIX_EPOCH,
+            last_morning: None,
         };
         set(
             &mut w,

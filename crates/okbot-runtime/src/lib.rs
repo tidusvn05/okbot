@@ -42,6 +42,7 @@ mod test_support;
 mod turn;
 mod ui;
 mod workspace;
+mod workspace_schedule;
 
 use std::collections::HashMap;
 use std::net::SocketAddr;

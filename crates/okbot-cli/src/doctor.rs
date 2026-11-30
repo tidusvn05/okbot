@@ -158,6 +158,45 @@ fn interactive(config: &Config) -> bool {
             .any(|(_, _, a)| on(a.reply_mode) || a.rooms.iter().any(|room| on(room.reply_mode)))
 }
 
+/// Workspaces (ADR 0022): each one's state and mode, and whether `always` can read its group.
+async fn workspaces(config: &Config, knowledge: &okbot_knowledge::Knowledge, r: &mut Report) {
+    use okbot_core::{WorkspaceMode, WorkspaceState, WorkspaceStore as _};
+    if !config.workspaces.enabled {
+        return;
+    }
+    let Ok(all) = knowledge.workspaces().await else {
+        return;
+    };
+    for w in all {
+        let name = format!("workspace {}", w.name);
+        let text = format!("{} ({}), {} mode, room:{}", w.state, w.id, w.mode, w.room);
+        let channel = &w.room.channel;
+        let blind = w.mode == WorkspaceMode::Always
+            && w.state == WorkspaceState::Active
+            && match channel.platform() {
+                "discord" => config
+                    .channels
+                    .discord
+                    .get(channel.instance())
+                    .is_none_or(|d| !d.message_content),
+                "console" => false,
+                _ => true,
+            };
+        if blind {
+            r.add(
+                &name,
+                Status::Warn,
+                format!(
+                    "{text}: always mode cannot read this group (Discord: message_content = true \
+                     and the Message Content intent; other platforms deliver mentions only)"
+                ),
+            );
+        } else {
+            r.add(&name, Status::Ok, text);
+        }
+    }
+}
+
 async fn check_knowledge(config: &Config, r: &mut Report) {
     let stop = CancellationToken::new();
     let knowledge = match crate::bot::knowledge(config, stop.clone()).await {
@@ -196,6 +235,7 @@ async fn check_knowledge(config: &Config, r: &mut Report) {
             None => r.add("artifacts", Status::Ok, "none saved yet"),
         }
     }
+    workspaces(config, &knowledge, r).await;
     // A real MCP round trip with a run token, as an agent would make it.
     let who = Requester {
         conversation: ConversationKey::room("console:local".parse().expect("valid id"), "doctor"),

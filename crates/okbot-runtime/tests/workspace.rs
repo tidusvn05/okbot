@@ -562,3 +562,67 @@ async fn always_mode_reads_the_group_and_applies_only_what_is_safe() {
     assert_eq!(quote.status, okbot_core::WorkStatus::Todo, "undone");
     bot.finish().await;
 }
+
+#[tokio::test]
+async fn a_meeting_gets_an_agenda_then_a_reminder_that_mentions_its_attendees() {
+    let bot = Bot::start();
+    bot.say(
+        "dm-boss",
+        "boss",
+        &format!("/workspace enable room:{GROUP} name=ABC"),
+        true,
+    )
+    .await;
+    bot.say("group", "minh", "hello", false).await;
+    let w = bot.workspaces.all().remove(0);
+    let starts = jiff::Timestamp::now() + jiff::SignedDuration::from_secs(30 * 60);
+    bot.workspaces
+        .create_item(
+            &w,
+            "An",
+            NewWorkItem {
+                title: "Review with ABC".into(),
+                assignees: vec!["minh".into()],
+                starts: Some(starts),
+                ..NewWorkItem::default()
+            },
+        )
+        .await
+        .unwrap();
+    let mut texts = String::new();
+    for _ in 0..60 {
+        texts = bot.channel.sent_texts().join("\n");
+        if texts.contains("⏰ **Review with ABC**") {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    assert!(
+        texts.contains("🗓 Agenda for **Review with ABC**"),
+        "{texts}"
+    );
+    assert!(texts.contains("⏰ **Review with ABC**"), "{texts}");
+    assert!(
+        texts.contains("<@minh>"),
+        "attendees are mentioned: {texts}"
+    );
+    let meeting = bot.workspaces.items(&w).await.unwrap().remove(0);
+    assert!(
+        meeting
+            .history
+            .iter()
+            .any(|e| e.text.contains("reminder sent")),
+        "{:?}",
+        meeting.history
+    );
+    // Sent once: later passes say nothing more.
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    let reminders = bot
+        .channel
+        .sent_texts()
+        .iter()
+        .filter(|t| t.contains("⏰ **Review with ABC**"))
+        .count();
+    assert_eq!(reminders, 1);
+    bot.finish().await;
+}

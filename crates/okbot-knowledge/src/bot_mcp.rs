@@ -386,7 +386,7 @@ impl BotServer {
             "artifact_save" | "artifact_list" | "artifact_get" if k.artifacts_enabled() => {
                 crate::artifact_tools::call(k, who, name, args).await
             }
-            "work_list" | "work_get" | "work_create" | "work_update" => {
+            "work_list" | "work_get" | "work_create" | "work_update" | "decision_add" => {
                 crate::workspace_tools::call(k, who, name, args).await
             }
             other => Err(format!("unknown tool {other}")),
@@ -434,7 +434,7 @@ impl ServerHandler for BotServer {
                 None => false,
             };
             if !workspace {
-                tools.retain(|t| !t.name.starts_with("work_"));
+                tools.retain(|t| !t.name.starts_with("work_") && t.name != "decision_add");
             }
             if read_only {
                 tools.retain(|t| READ_TOOLS.contains(&t.name.as_ref()));

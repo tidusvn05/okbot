@@ -16,6 +16,8 @@
       spec: "Spec: {id}", saved: "Saved.", loading: "Loading…", empty: "Nothing here yet. Mention the bot in the group to add an item.",
       count: "{n} items", failed: "Could not do that: {why}", notFound: "No such item here.",
       project: "Project", subtaskOf: "subtask of {title}",
+      decisions: "Decisions", noDecisions: "No decisions yet. Mention the bot (\"we agreed to…\") or let always mode find them.",
+      fStarts: "Meeting starts (attendees are the assignees)", meeting: "🗓 {at}",
     },
     vi: {
       title: "Không gian làm việc", board: "Bảng", list: "Danh sách", search: "Tìm", allProjects: "Mọi project",
@@ -31,6 +33,8 @@
       spec: "Spec: {id}", saved: "Đã lưu.", loading: "Đang tải…", empty: "Chưa có việc nào. Mention bot trong nhóm để thêm.",
       count: "{n} việc", failed: "Không làm được: {why}", notFound: "Không có việc này.",
       project: "Project", subtaskOf: "việc con của {title}",
+      decisions: "Quyết định", noDecisions: "Chưa có quyết định nào. Mention bot (\"chốt là…\") hoặc để chế độ always tự ghi.",
+      fStarts: "Giờ họp (người dự là người được giao)", meeting: "🗓 {at}",
     },
   });
   const { h } = okbot;
@@ -43,7 +47,7 @@
   let items = [];
   let can = { write: false };
   const state = {
-    tab: okbot.view.path === "/list" ? "list" : "board",
+    tab: { "/list": "list", "/decisions": "decisions" }[okbot.view.path] ?? "board",
     project: okbot.view.params.project ?? "",
     who: okbot.view.params.mine ? "mine" : "",
     q: "",
@@ -83,6 +87,7 @@
     return h("div", { class: "meta" },
       i.assignees.length ? h("span", {}, "@" + i.assignees.join(", @")) : null,
       i.due ? h("span", { class: late ? "late" : "" }, late ? t("late", { d: short(i.due) }) : t("due", { d: short(i.due) })) : null,
+      i.starts ? h("span", {}, t("meeting", { at: short(i.starts.slice(0, 10)) + " " + i.starts.slice(11, 16) })) : null,
       i.priority !== "normal" ? h("span", { class: "badge" }, t(i.priority)) : null,
       i.project_name && !state.project ? h("span", {}, "#" + i.project_name) : null,
       i.parent ? h("span", {}, "↳") : null,
@@ -143,11 +148,32 @@
   function render() {
     $("filters").hidden = false;
     $("add").hidden = !can.write;
-    $("tabs").replaceChildren(...["board", "list"].map((tab) =>
+    $("tabs").replaceChildren(...["board", "list", "decisions"].map((tab) =>
       h("button", { type: "button", class: state.tab === tab ? "on" : "", onclick: () => { state.tab = tab; render(); } }, t(tab))));
+    if (state.tab === "decisions") {
+      $("filters").hidden = true;
+      $("add").hidden = true;
+      decisions();
+      return;
+    }
     const all = shown();
     say(all.length ? t("count", { n: all.length }) : t("empty"));
     $("main").replaceChildren(state.tab === "board" ? board() : rows());
+  }
+
+  async function decisions() {
+    document.body.classList.remove("wide");
+    say(t("loading"));
+    try {
+      const out = await okbot.call("workspace.decisions");
+      say(out.items.length ? "" : t("noDecisions"));
+      $("main").replaceChildren(h("ul", { class: "list" }, ...out.items.map((d) =>
+        h("li", { class: "single" }, h("div", { class: "t" }, d.text),
+          h("div", { class: "meta" }, h("span", {}, okbot.when(d.at, me.timezone)), h("span", {}, d.by),
+            d.project_name ? h("span", {}, "#" + d.project_name) : null)))));
+    } catch (e) {
+      say(t("failed", { why: e.message }));
+    }
   }
 
   async function open(id) {
@@ -173,6 +199,7 @@
     priority.value = i.priority;
     const who = h("input", { value: i.assignees.join(", "), list: "members", disabled: ro });
     const due = h("input", { type: "date", value: i.due ?? "", disabled: ro });
+    const starts = h("input", { type: "datetime-local", value: i.starts ?? "", disabled: ro });
     const labels = h("input", { value: i.labels.join(", "), disabled: ro });
     const comment = h("input", { maxlength: 300, disabled: ro });
     const parent = i.parent ? items.find((x) => x.id === i.parent) : null;
@@ -187,6 +214,7 @@
       if (priority.value !== i.priority) change.priority = priority.value;
       if (who.value !== i.assignees.join(", ")) change.assignees = list(who.value);
       if (due.value !== (i.due ?? "")) change.due = due.value || null;
+      if (starts.value !== (i.starts ?? "")) change.starts = starts.value || null;
       if (labels.value !== i.labels.join(", ")) change.labels = list(labels.value);
       if (comment.value.trim()) change.comment = comment.value.trim();
       act(() => okbot.call("work.update", change), () => open(i.id));
@@ -196,7 +224,7 @@
       i.project_name ? h("p", { class: "hint" }, `${t("project")}: #${i.project_name}`) : null,
       field(t("fTitle"), title), field(t("fDesc"), desc),
       h("div", { class: "row" }, field(t("fStatus"), status), field(t("fProgress"), progress), field(t("fPriority"), priority), field(t("fDue"), due)),
-      field(t("fWho"), who), field(t("fLabels"), labels),
+      field(t("fWho"), who), field(t("fLabels"), labels), field(t("fStarts"), starts),
       i.spec ? h("p", { class: "hint" }, t("spec", { id: i.spec })) : null,
       can.write ? field(t("fComment"), comment) : null,
       can.write ? h("div", { class: "row" },

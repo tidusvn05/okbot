@@ -12,7 +12,9 @@ use crate::app_api::{ApiError, Call};
 /// The permission a method of this module needs; `None` for methods it does not have.
 pub(crate) fn permission_of(method: &str) -> Option<AppPermission> {
     Some(match method {
-        "workspace.get" | "work.list" | "work.get" => AppPermission::WorkspaceRead,
+        "workspace.get" | "workspace.decisions" | "work.list" | "work.get" => {
+            AppPermission::WorkspaceRead
+        }
         "work.create" | "work.update" | "work.delete" => AppPermission::WorkspaceWrite,
         _ => return None,
     })
@@ -75,7 +77,13 @@ async fn may_manage(call: &Call<'_>, w: &Workspace) -> bool {
     call.shared.is_admin(&call.admitted.event).await || w.admins.contains(&call.account())
 }
 
-fn item_json(w: &Workspace, item: &WorkItem, me: &str, history: bool) -> Value {
+fn item_json(
+    w: &Workspace,
+    item: &WorkItem,
+    me: &str,
+    history: bool,
+    tz: &jiff::tz::TimeZone,
+) -> Value {
     let project = item
         .project
         .as_deref()
@@ -89,6 +97,7 @@ fn item_json(w: &Workspace, item: &WorkItem, me: &str, history: bool) -> Value {
         "priority": item.priority.as_str(),
         "assignees": item.assignees,
         "due": item.due.map(|d| d.to_string()),
+        "starts": item.starts.map(|t| t.to_zoned(tz.clone()).strftime("%Y-%m-%dT%H:%M").to_string()),
         "parent": item.parent,
         "project": item.project,
         "project_name": project.map(|p| p.name.clone()),
@@ -114,6 +123,18 @@ fn date(value: &str) -> Result<jiff::civil::Date, ApiError> {
         .trim()
         .parse()
         .map_err(|_| ApiError::invalid(format!("`{value}` is not a date (YYYY-MM-DD)")))
+}
+
+/// A `datetime-local` value (`2026-12-04T15:00`) in the bot's time zone.
+fn start_time(call: &Call<'_>, value: &str) -> Result<jiff::Timestamp, ApiError> {
+    let civil: jiff::civil::DateTime = value
+        .trim()
+        .parse()
+        .map_err(|_| ApiError::invalid(format!("`{value}` is not a time (YYYY-MM-DDTHH:MM)")))?;
+    civil
+        .to_zoned(call.shared.config.time_zone())
+        .map(|z| z.timestamp())
+        .map_err(|e| ApiError::invalid(e.to_string()))
 }
 
 fn names(call: &Call<'_>, key: &str) -> Result<Option<Vec<String>>, ApiError> {
@@ -165,6 +186,7 @@ pub(crate) async fn run(call: &Call<'_>, method: &str) -> Result<Value, ApiError
         return Err(ApiError::internal(call.shared));
     };
     let me = name_in(call, &w);
+    let tz = call.shared.config.time_zone();
     if writes(method) && w.state != WorkspaceState::Active {
         return Err(ApiError::forbidden(format!(
             "this workspace is {}; an admin resumes it with /workspace resume",
@@ -177,7 +199,6 @@ pub(crate) async fn run(call: &Call<'_>, method: &str) -> Result<Value, ApiError
                 .place_of(&call.context.conversation)
                 .flatten()
                 .map(|p| p.key.clone());
-            let tz = call.shared.config.time_zone();
             let now = call.shared.clock.now();
             Ok(json!({
                 "id": w.id,
@@ -190,13 +211,30 @@ pub(crate) async fn run(call: &Call<'_>, method: &str) -> Result<Value, ApiError
                 "here": here,
                 "me": me,
                 "admin": may_manage(call, &w).await,
-                "today": now.to_zoned(tz).date().to_string(),
+                "today": now.to_zoned(tz.clone()).date().to_string(),
             }))
+        }
+        "workspace.decisions" => {
+            let decisions = store.decisions(&w).await.map_err(|e| error(call, e))?;
+            let list: Vec<Value> = decisions
+                .iter()
+                .rev()
+                .map(|d| {
+                    json!({
+                        "at": d.at.to_string(),
+                        "by": d.by,
+                        "text": d.text,
+                        "project": d.project,
+                        "project_name": d.project.as_deref().and_then(|p| w.projects.iter().find(|x| x.key == p)).map(|p| p.name.clone()),
+                    })
+                })
+                .collect();
+            Ok(json!({ "items": list }))
         }
         "work.list" => {
             let items = store.items(&w).await.map_err(|e| error(call, e))?;
             Ok(json!({
-                "items": items.iter().map(|i| item_json(&w, i, &me, false)).collect::<Vec<_>>(),
+                "items": items.iter().map(|i| item_json(&w, i, &me, false, &tz)).collect::<Vec<_>>(),
             }))
         }
         "work.get" => {
@@ -205,11 +243,11 @@ pub(crate) async fn run(call: &Call<'_>, method: &str) -> Result<Value, ApiError
             let item = items.iter().find(|i| i.id == id).ok_or_else(|| {
                 ApiError::new(StatusCode::NOT_FOUND, "not_found", "no such item here")
             })?;
-            let mut out = item_json(&w, item, &me, true);
+            let mut out = item_json(&w, item, &me, true, &tz);
             out["subtasks"] = items
                 .iter()
                 .filter(|i| i.parent.as_deref() == Some(item.id.as_str()))
-                .map(|i| item_json(&w, i, &me, false))
+                .map(|i| item_json(&w, i, &me, false, &tz))
                 .collect();
             Ok(out)
         }
@@ -221,6 +259,10 @@ pub(crate) async fn run(call: &Call<'_>, method: &str) -> Result<Value, ApiError
                 priority: parse(call, "priority")?,
                 assignees: names(call, "assignees")?.unwrap_or_default(),
                 due: call.str("due").map(date).transpose()?,
+                starts: call
+                    .str("starts")
+                    .map(|t| start_time(call, t))
+                    .transpose()?,
                 parent: call.str("parent").map(str::to_string),
                 project: call.str("project").map(str::to_string),
                 labels: names(call, "labels")?.unwrap_or_default(),
@@ -229,7 +271,7 @@ pub(crate) async fn run(call: &Call<'_>, method: &str) -> Result<Value, ApiError
                 .create_item(&w, &me, new)
                 .await
                 .map_err(|e| error(call, e))?;
-            Ok(item_json(&w, &item, &me, true))
+            Ok(item_json(&w, &item, &me, true, &tz))
         }
         "work.update" => {
             let id = call.required("id")?;
@@ -256,6 +298,9 @@ pub(crate) async fn run(call: &Call<'_>, method: &str) -> Result<Value, ApiError
                 due: clearable(call, "due")
                     .map(|d| d.as_deref().map(date).transpose())
                     .transpose()?,
+                starts: clearable(call, "starts")
+                    .map(|t| t.as_deref().map(|t| start_time(call, t)).transpose())
+                    .transpose()?,
                 project: clearable(call, "project"),
                 labels: names(call, "labels")?,
                 spec: clearable(call, "spec"),
@@ -265,7 +310,7 @@ pub(crate) async fn run(call: &Call<'_>, method: &str) -> Result<Value, ApiError
                 .update_item(&w, id, &me, change)
                 .await
                 .map_err(|e| error(call, e))?;
-            Ok(item_json(&w, &item, &me, true))
+            Ok(item_json(&w, &item, &me, true, &tz))
         }
         "work.delete" => {
             let id = call.required("id")?;
