@@ -371,6 +371,7 @@ pub(crate) async fn run(args: ChatArgs) -> anyhow::Result<()> {
     let connector = connector(bot.as_ref()).await?;
     let peers = peers(bot.as_ref(), store.clone()).await?;
     let charts = bot.as_ref().map(crate::bot::charts).transpose()?.flatten();
+    let workspaces = bot.as_ref().is_none_or(|b| b.workspaces.enabled);
     let config = runtime_config(&args, &name, &state_dir, bot, timezone)?;
     let mut builder = Runtime::builder(config)
         .store(store)
@@ -381,7 +382,7 @@ pub(crate) async fn run(args: ChatArgs) -> anyhow::Result<()> {
         builder = builder.charts(charts);
     }
     if let Some(knowledge) = knowledge {
-        builder = crate::bot::with_knowledge(builder, knowledge);
+        builder = crate::bot::with_knowledge(builder, knowledge, workspaces);
     }
     if let Some(addr) = http {
         builder = with_loopback_apps(builder, apps).http(HttpOptions::new(addr));

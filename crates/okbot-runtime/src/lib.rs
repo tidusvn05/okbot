@@ -14,6 +14,7 @@ mod app_data;
 mod app_workspace;
 mod apps;
 mod automation;
+mod capture;
 mod command;
 pub mod config;
 mod confirm;
@@ -55,10 +56,10 @@ use okbot_core::{
 use tokio::sync::{Notify, mpsc};
 
 pub use config::{
-    AccessLists, AppRule, AppsConfig, ArgKind, Automation, AutomationAction, CommandArg, Confirm,
-    ConfirmBy, Credentials, ExtraMcp, Limits, McpCommand, McpRules, Member, NotifyRoute,
-    OAuthSettings, OWNER, ROLE_ADMINS, ROLE_EVERYONE, Restrict, Roles, RunAs, RuntimeConfig,
-    ScheduleConfig, Source, StdioServer, TeamPolicy, Trigger,
+    AccessLists, AppRule, AppsConfig, ArgKind, Automation, AutomationAction, CaptureTiming,
+    CommandArg, Confirm, ConfirmBy, Credentials, ExtraMcp, Limits, McpCommand, McpRules, Member,
+    NotifyRoute, OAuthSettings, OWNER, ROLE_ADMINS, ROLE_EVERYONE, Restrict, Roles, RunAs,
+    RuntimeConfig, ScheduleConfig, Source, StdioServer, TeamPolicy, Trigger,
 };
 pub use http::HttpOptions;
 pub use roles::{MAX_GRANT, parse_duration};
@@ -135,6 +136,10 @@ pub(crate) struct Shared {
     pub(crate) artifacts: Option<Arc<dyn okbot_core::ArtifactStore>>,
     /// Groups whose work the bot tracks (ADR 0022).
     pub(crate) workspaces: Option<Arc<dyn okbot_core::WorkspaceStore>>,
+    /// The agent that reads `always` workspaces in batches; none: the main agent.
+    pub(crate) triage: Option<Arc<dyn AgentBackend>>,
+    /// Captured messages, suggestions and undos of workspaces, in memory.
+    pub(crate) live: crate::capture::Live,
     pub(crate) renderer: Arc<dyn Renderer>,
     /// Draws the charts of interactive views as pictures (ADR 0016); none keeps them text.
     pub(crate) charts: Option<Arc<dyn okbot_core::ChartRenderer>>,
@@ -289,6 +294,7 @@ pub struct RuntimeBuilder {
     tasks: Option<Arc<dyn TaskStore>>,
     artifacts: Option<Arc<dyn okbot_core::ArtifactStore>>,
     workspaces: Option<Arc<dyn okbot_core::WorkspaceStore>>,
+    triage: Option<Arc<dyn AgentBackend>>,
     renderer: Option<Arc<dyn Renderer>>,
     charts: Option<Arc<dyn okbot_core::ChartRenderer>>,
     clock: Arc<dyn Clock>,
@@ -366,6 +372,13 @@ impl RuntimeBuilder {
         self
     }
 
+    /// Sets the agent that reads `always` workspaces in batches: a small model without tools
+    /// (optional; the main agent otherwise).
+    pub fn triage_agent(mut self, agent: Arc<dyn AgentBackend>) -> Self {
+        self.triage = Some(agent);
+        self
+    }
+
     /// Sets the renderer (required).
     pub fn renderer(mut self, renderer: Arc<dyn Renderer>) -> Self {
         self.renderer = Some(renderer);
@@ -419,6 +432,8 @@ impl RuntimeBuilder {
             tasks: self.tasks,
             artifacts: self.artifacts,
             workspaces: self.workspaces,
+            triage: self.triage,
+            live: crate::capture::Live::default(),
             renderer: self.renderer.ok_or(BuildError::Missing("renderer"))?,
             charts: self.charts,
             clock: self.clock,
@@ -539,6 +554,7 @@ impl Runtime {
             tasks: None,
             artifacts: None,
             workspaces: None,
+            triage: None,
             renderer: None,
             charts: None,
             clock: Arc::new(SystemClock),
@@ -622,6 +638,9 @@ impl Runtime {
         if !shared.config.automations.is_empty() {
             let sink: Arc<dyn InboundSink> = sink.clone();
             tasks.spawn(automation::run(shared.clone(), sink, channel_stop.clone()));
+        }
+        if shared.workspaces.is_some() {
+            tasks.spawn(capture::run(shared.clone(), channel_stop.clone()));
         }
         if shared.tasks.is_some() && shared.config.schedule.enabled {
             let sink: Arc<dyn InboundSink> = sink.clone();

@@ -87,6 +87,10 @@ impl Dispatcher {
         match verdict {
             Verdict::Ignore => {
                 s.metrics.ignored();
+                // An `always` workspace reads what it was not asked about (ADR 0022).
+                if !event.is_direct && s.workspaces.is_some() && s.gate.reaches(&event) {
+                    crate::capture::offer(s, &event).await;
+                }
                 return;
             }
             Verdict::RateLimited => {

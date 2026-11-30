@@ -3,7 +3,7 @@
 use std::sync::{Arc, Mutex};
 
 use okbot_core::{
-    Clock, NewWorkItem, Priority, WorkChange, WorkEvent, WorkItem, WorkStatus, Workspace,
+    Clock, Decision, NewWorkItem, Priority, WorkChange, WorkEvent, WorkItem, WorkStatus, Workspace,
     WorkspaceError, WorkspaceStore, async_trait,
 };
 
@@ -12,6 +12,7 @@ use okbot_core::{
 pub struct MemoryWorkspaces {
     workspaces: Mutex<Vec<Workspace>>,
     items: Mutex<Vec<(String, WorkItem)>>,
+    decisions: Mutex<Vec<(String, Decision)>>,
     clock: Arc<dyn Clock>,
 }
 
@@ -31,6 +32,7 @@ impl MemoryWorkspaces {
         Self {
             workspaces: Mutex::new(Vec::new()),
             items: Mutex::new(Vec::new()),
+            decisions: Mutex::new(Vec::new()),
             clock,
         }
     }
@@ -151,6 +153,23 @@ impl WorkspaceStore for MemoryWorkspaces {
             text: change.comment.unwrap_or_else(|| "changed".into()),
         });
         Ok(item.clone())
+    }
+
+    async fn decisions(&self, workspace: &Workspace) -> Result<Vec<Decision>, WorkspaceError> {
+        Ok(lock(&self.decisions)
+            .iter()
+            .filter(|(w, _)| *w == workspace.id)
+            .map(|(_, d)| d.clone())
+            .collect())
+    }
+
+    async fn add_decision(
+        &self,
+        workspace: &Workspace,
+        decision: Decision,
+    ) -> Result<(), WorkspaceError> {
+        lock(&self.decisions).push((workspace.id.clone(), decision));
+        Ok(())
     }
 
     async fn delete_item(

@@ -65,6 +65,10 @@ struct Session {
 
 impl Bot {
     fn start() -> Self {
+        Self::with_triage(None)
+    }
+
+    fn with_triage(triage: Option<Arc<FakeAgent>>) -> Self {
         let _ = rustls::crypto::ring::default_provider().install_default();
         let mut config =
             RuntimeConfig::new("okbot", std::env::temp_dir().join("okbot-workspace-tests"));
@@ -73,6 +77,13 @@ impl Bot {
             .access
             .admins
             .insert(("fake:test".parse().unwrap(), "boss".into()));
+        config.capture = okbot_runtime::CaptureTiming {
+            tick: Duration::from_millis(50),
+            quiet: Duration::from_millis(150),
+            signal_wait: Duration::from_millis(50),
+            max_wait: Duration::from_secs(5),
+            min_interval: Duration::from_millis(10),
+        };
         let channel = Arc::new(FakeChannel::new(
             "fake:test",
             ChannelCaps {
@@ -89,7 +100,11 @@ impl Bot {
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let addr = listener.local_addr().unwrap();
         drop(listener);
-        let runtime = Runtime::builder(config)
+        let mut builder = Runtime::builder(config);
+        if let Some(triage) = triage {
+            builder = builder.triage_agent(triage);
+        }
+        let runtime = builder
             .store(Arc::new(MemoryStore::new(Arc::new(SystemClock))))
             .agent(agent.clone())
             .renderer(Arc::new(PlainRenderer))
@@ -131,6 +146,51 @@ impl Bot {
             .map(|(_, t)| t.clone())
             .collect::<Vec<_>>()
             .join("\n")
+    }
+
+    /// A group message that does not mention the bot.
+    async fn chatter(&self, room: &str, user: &str, text: &str) {
+        let mut event = inbound("fake:test", room, user, text);
+        event.is_direct = false;
+        event.mentions_bot = false;
+        self.channel.inject(event).await;
+    }
+
+    /// Presses the button labelled `label` on the newest view that has one.
+    async fn press(&self, room: &str, user: &str, label: &str, about: &str) {
+        let prompt = self
+            .channel
+            .prompts()
+            .into_iter()
+            .rev()
+            .find(|p| p.text.contains(about) && p.buttons.iter().any(|b| b.label == label))
+            .unwrap_or_else(|| panic!("no `{label}` button"));
+        let button = prompt.buttons.iter().find(|b| b.label == label).unwrap();
+        let conversation = okbot_testkit::conversation("fake:test", room);
+        self.channel
+            .answer(PromptAnswer {
+                prompt: prompt.id.clone(),
+                button: button.id.clone(),
+                values: BTreeMap::new(),
+                user: UserRef {
+                    id: okbot_core::UserId::new(user),
+                    display_name: user.into(),
+                    is_bot: false,
+                },
+                conversation: conversation.clone(),
+                sent: okbot_core::SentRef {
+                    target: okbot_core::ReplyTarget {
+                        conversation,
+                        in_reply_to: None,
+                    },
+                    message_id: okbot_core::MessageId::new("p-1"),
+                },
+            })
+            .await;
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        tokio::time::timeout(Duration::from_secs(10), self.handle.wait_idle())
+            .await
+            .unwrap();
     }
 
     async fn open(&self, room: &str, user: &str) -> Session {
@@ -223,6 +283,7 @@ impl Bot {
 }
 
 #[tokio::test]
+#[allow(clippy::too_many_lines, reason = "one story, step by step")]
 async fn an_admin_turns_a_workspace_on_and_the_group_sees_its_board() {
     let bot = Bot::start();
     let enable = format!("/workspace enable room:{GROUP} name=\"ABC team\"");
@@ -308,7 +369,14 @@ async fn an_admin_turns_a_workspace_on_and_the_group_sees_its_board() {
             true,
         )
         .await;
-    assert!(always.contains("not available"), "{always}");
+    assert!(always.contains("always mode"), "{always}");
+    assert!(
+        bot.channel
+            .sent_texts()
+            .iter()
+            .any(|t| t.contains("Always mode is on")),
+        "the group is told"
+    );
     let paused = bot
         .say(
             "dm-boss",
@@ -385,5 +453,112 @@ async fn the_app_sees_only_the_group_it_was_opened_from() {
         .call(&session, "work.create", json!({"title": "More"}))
         .await;
     assert_eq!(status, 403, "{refused}");
+    bot.finish().await;
+}
+
+#[tokio::test]
+async fn always_mode_reads_the_group_and_applies_only_what_is_safe() {
+    let triage = Arc::new(FakeAgent::replying(
+        "triage",
+        r#"[{"op":"update","item":"w-1","status":"done","evidence":["m1"],"confidence":0.95},
+            {"op":"create","title":"Send the contract","assignees":["minh"],"evidence":["m2"],"confidence":0.9},
+            {"op":"update","item":"w-1","assignees":["an"],"evidence":["m3"],"confidence":0.9}]"#,
+    ));
+    let bot = Bot::with_triage(Some(triage.clone()));
+    let enable = format!("/workspace enable room:{GROUP} name=ABC mode=always");
+    let answer = bot.say("dm-boss", "boss", &enable, true).await;
+    assert!(answer.contains("always mode"), "{answer}");
+    assert!(
+        bot.channel
+            .sent_texts()
+            .iter()
+            .any(|t| t.contains("Always mode is on")),
+        "the group is told"
+    );
+    let w = bot.workspaces.all().remove(0);
+    bot.workspaces
+        .create_item(
+            &w,
+            "An",
+            NewWorkItem {
+                title: "Send the quote".into(),
+                assignees: vec!["minh".into()],
+                ..NewWorkItem::default()
+            },
+        )
+        .await
+        .unwrap();
+    for (user, text) in [("minh", "hello")] {
+        bot.say("group", user, text, false).await;
+    }
+    bot.say("dm-boss", "boss", "/workspace set ABC apply=auto", true)
+        .await;
+
+    // Chatter alone is never read.
+    bot.chatter("group", "an", "ok").await;
+    tokio::time::sleep(Duration::from_millis(400)).await;
+    assert_eq!(triage.calls(), 0, "chatter costs nothing");
+
+    bot.chatter("group", "minh", "em gửi báo giá rồi, xong nhé")
+        .await;
+    bot.chatter("group", "an", "minh làm hợp đồng luôn nhé, thứ 6")
+        .await;
+    bot.chatter("group", "an", "an lo phần báo giá").await;
+    for _ in 0..40 {
+        if triage.calls() > 0
+            && bot
+                .channel
+                .prompts()
+                .iter()
+                .any(|p| p.buttons.iter().any(|b| b.label == "Add"))
+        {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    assert_eq!(triage.calls(), 1, "one batch");
+    let turn = triage.turns().remove(0);
+    assert!(
+        turn.mcp.is_empty() && turn.prompt.contains("m1 minh: em gửi báo giá"),
+        "{}",
+        turn.prompt
+    );
+    let items = bot.workspaces.items(&w).await.unwrap();
+    assert_eq!(
+        items[0].status,
+        okbot_core::WorkStatus::Done,
+        "the assignee's own news applied"
+    );
+    assert_eq!(
+        items[0].assignees,
+        vec!["minh"],
+        "someone else's word is only suggested"
+    );
+    let digests: Vec<String> = bot.channel.prompts().into_iter().map(|p| p.text).collect();
+    assert!(
+        digests
+            .iter()
+            .any(|t| t.contains("“Send the quote” → done")),
+        "{digests:?}"
+    );
+
+    bot.press("group", "minh", "Add", "Send the contract").await;
+    let items = bot.workspaces.items(&w).await.unwrap();
+    assert!(
+        items.iter().any(|i| i.title == "Send the contract"),
+        "{items:?}"
+    );
+
+    bot.press("group", "an", "Undo 1", "From the last messages")
+        .await;
+    let quote = bot
+        .workspaces
+        .items(&w)
+        .await
+        .unwrap()
+        .into_iter()
+        .find(|i| i.title == "Send the quote")
+        .unwrap();
+    assert_eq!(quote.status, okbot_core::WorkStatus::Todo, "undone");
     bot.finish().await;
 }

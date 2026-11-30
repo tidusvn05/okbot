@@ -743,6 +743,11 @@ impl Channel for ConsoleChannel {
         &self.id
     }
 
+    /// Every line typed in a room reaches the bot.
+    fn sees_group_messages(&self) -> bool {
+        true
+    }
+
     fn caps(&self) -> &ChannelCaps {
         &self.caps
     }

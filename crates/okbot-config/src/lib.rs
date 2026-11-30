@@ -23,7 +23,7 @@ pub use schema::{
     DiscordSection, GChatDelivery, GChatSection, HttpSection, LimitsSection, McpAuth,
     McpCredentials, McpSection, NotifySection, OAuthSection, PersonSection, ProviderSection,
     ReplyOn, RestrictSection, RoomSection, ScheduleSection, SlackSection, SourceSection,
-    TeamSection, TelegramSection, ZaloSection,
+    TeamSection, TelegramSection, WorkspacesSection, ZaloSection,
 };
 pub use write::{
     GChatInit, InitOptions, ZaloInit, remove_env, render_channels, render_http, render_initial,
@@ -250,6 +250,8 @@ pub struct Config {
     pub apps: AppsSection,
     /// `[artifacts]` (ADR 0021).
     pub artifacts: ArtifactsSection,
+    /// `[workspaces]` (ADR 0022).
+    pub workspaces: WorkspacesSection,
     /// `[channels.*]`.
     pub channels: ChannelsSection,
     /// `[people.*]`: linked accounts by person id.
@@ -322,6 +324,7 @@ impl Config {
             charts: file.charts,
             apps: file.apps,
             artifacts: file.artifacts,
+            workspaces: file.workspaces,
             channels: file.channels,
             people: file.people,
             schedule: file.schedule,
@@ -362,6 +365,14 @@ impl Config {
         }
         if self.agent.max_concurrent == 0 {
             return invalid("[agent] max_concurrent must be at least 1".into());
+        }
+        // Triage reads untrusted chat in bulk: only CLIs that can run without tools.
+        if let Some(name) = &self.workspaces.triage_agent
+            && !matches!(name.as_str(), "claude" | "codex")
+        {
+            return invalid(format!(
+                "[workspaces] triage_agent: `{name}` cannot run without tools; use claude or codex"
+            ));
         }
         for (instance, zalo) in &self.channels.zalo {
             okbot_core::ChannelId::new("zalo", instance)

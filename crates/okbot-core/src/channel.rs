@@ -187,6 +187,29 @@ pub trait Channel: Send + Sync {
         Err(ChannelError::Unsupported("open_direct"))
     }
 
+    /// The platform delivers group messages that do not mention the bot, so a workspace can
+    /// read every message (`always` mode, ADR 0022). `false` by default.
+    fn sees_group_messages(&self) -> bool {
+        false
+    }
+
+    /// Sends `message` and lets it notify `users` (a mention), on platforms that show mentions;
+    /// others send it as it is. Mentions of anyone else in the text never notify.
+    async fn send_mentioning(
+        &self,
+        to: &ReplyTarget,
+        message: &RenderedMessage,
+        _users: &[UserId],
+    ) -> Result<SentRef, ChannelError> {
+        self.send(to, message).await
+    }
+
+    /// How `user` is mentioned in a message's text (`<@123>` on Discord), where the platform
+    /// has mentions.
+    fn mention(&self, _user: &UserId) -> Option<String> {
+        None
+    }
+
     /// What the platform says about a room the bot is in: on platforms where a thread is a room
     /// of its own (Discord), the room it was started from and its name. Workspaces (ADR 0022)
     /// use it to find the group a thread belongs to. `None` when unknown or not a thread.
