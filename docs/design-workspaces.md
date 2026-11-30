@@ -1,6 +1,6 @@
 # Design — group workspaces: tasks, status, meetings and docs for a team chat
 
-Status: Accepted (2026-11-30); W1 implemented, see §17. Decision record: [ADR 0022](adr/0022-group-workspaces.md). Builds on
+Status: Accepted (2026-11-30); W1–W4 implemented, see §17 and §18. Decision record: [ADR 0022](adr/0022-group-workspaces.md). Builds on
 tasks and reminders ([`assistant.md`](assistant.md)), apps (ADR 0019,
 [`design-apps.md`](design-apps.md)), views and buttons (ADR 0017) and artifacts (ADR 0021,
 [`design-artifacts.md`](design-artifacts.md)).
@@ -559,11 +559,41 @@ What the code does where it differs from the sections above:
   becomes a project. Platforms that put the thread in the conversation key need no lookup.
 - **Members** are learned from who writes in the group (account and display name); assignees are
   names. Personal-bot admission (§3.3) is not built: a personal bot still answers only its owner.
-- **`always` mode** is refused until W2. `apply`, `trial_until` (7 days) and the admin's choice
-  ending the trial are stored and shown already.
+- **`always` mode** came with W2 (§18).
 - **Agent tools**: `work_list`, `work_get`, `work_create`, `work_update` on the `bot` server,
   listed only in an active workspace; read-only runs get the first two. There is no delete tool:
   the agent sets `dropped`; the app deletes (author or workspace admin).
 - **App**: the built-in `workspace` app (board, list, item) with `workspace.get` and
   `work.list|get|create|update|delete`; it serves the workspace of the conversation the ticket was
   minted in, and a paused or turned-off workspace is read-only.
+
+## 18. Implementation notes (W2–W4, 2026-11-30)
+
+- **Capture** (`okbot-runtime/src/capture.rs`): a group message the gate would ignore goes to
+  `capture::offer` when its group is an active `always` workspace. Buffers, suggestions and undos
+  are **in memory**, not in SQLite: a restart forgets unread messages and the buttons of earlier
+  digests (they then say they expired). The timing of §6.3 is `RuntimeConfig::capture`.
+- **Platforms**: `Channel::sees_group_messages` (Discord with the Message Content intent, the
+  console). `/workspace mode … always` is refused elsewhere; `okbot doctor` warns.
+- **Triage**: `[workspaces] triage_agent` (claude or codex) and `triage_model`, one run at a time,
+  no sessions, no tools (`McpOnly` with no servers). Messages are numbered `m1…` in a fenced block;
+  a proposal must cite them. Operations: `create` (with `parent` for a subtask), `update`, `note`,
+  `decision`; `meeting` and `escalate` are not built (meetings are made by asking the agent).
+- **Decide**: as §6.5, except that an item's creation does not count as a person's recent change.
+  `log` posts nothing.
+- **Digest**: one view with the applied changes and up to three Undo buttons, then one view per
+  suggestion with Add and Ignore. Their buttons run `/workspace accept|ignore|undo <id>`, the only
+  built-in command lines a button may run (`capture::is_action`).
+- **Reminders** (`workspace_schedule.rs`, checked every minute): the morning list and team summary
+  at `morning` on Monday to Friday (`last_morning` in the record prevents a second one after a
+  restart); the end of the trial is told to the admin who enabled it. Stale = in progress without
+  news for 3 days; escalation = overdue for 2 days, shown with ⚠️ in the summary. Mentions use
+  `Channel::send_mentioning` and `Channel::mention`; on Discord only the named users are notified.
+  There are no per-person opt-outs and no quiet hours yet.
+- **Meetings** are work items with `starts`; their assignees attend. The agenda is drafted by the
+  main agent without tools within 24 hours of the start and saved as a room artifact in the
+  meeting's thread (`spec` holds its id); the reminder comes within the last hour. Both are marked
+  in the item's history so they are sent once. Minutes and calendar sync are not built.
+- **Decisions**: `decisions/YYYY-MM.md`, the `decision_add` tool, the app's Decisions tab
+  (`workspace.decisions`), and the agenda prompt.
+- Not built from §15: stand-ups, weekly reports, dependencies, templates, sync.

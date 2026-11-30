@@ -86,6 +86,7 @@ impl WorkspaceStore for MemoryWorkspaces {
             priority: new.priority.unwrap_or(Priority::Normal),
             assignees: new.assignees,
             due: new.due,
+            starts: new.starts,
             parent: new.parent,
             project: new.project,
             labels: new.labels,
@@ -136,6 +137,9 @@ impl WorkspaceStore for MemoryWorkspaces {
         }
         if let Some(v) = change.due {
             item.due = v;
+        }
+        if let Some(v) = change.starts {
+            item.starts = v;
         }
         if let Some(v) = change.project {
             item.project = v;

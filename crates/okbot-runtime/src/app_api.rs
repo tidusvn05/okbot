@@ -697,7 +697,7 @@ impl Call<'_> {
             "tasks.resume" => self.set_status(TaskStatus::Open).await,
             "tasks.snooze" => self.snooze().await,
             m if m.starts_with("artifacts.") => crate::app_artifacts::run(self, method).await,
-            m if m.starts_with("work.") || m == "workspace.get" => {
+            m if m.starts_with("work.") || m.starts_with("workspace.") => {
                 crate::app_workspace::run(self, method).await
             }
             _ => crate::app_data::run(self, method).await,

@@ -134,6 +134,8 @@ pub struct Project {
     pub key: String,
     /// Its name, as the platform shows it.
     pub name: String,
+    /// The thread is a room of its own (Discord), not a thread inside the group's room.
+    pub own_room: bool,
 }
 
 /// Someone who works in the workspace.
@@ -179,6 +181,8 @@ pub struct Workspace {
     pub created: Timestamp,
     /// When its record last changed.
     pub updated: Timestamp,
+    /// The day the morning list was last sent (so a restart does not send it twice).
+    pub last_morning: Option<Date>,
 }
 
 impl Workspace {
@@ -207,6 +211,23 @@ impl Workspace {
         match self.trial_until {
             Some(until) if now < until && self.apply == ApplyPolicy::Auto => ApplyPolicy::Suggest,
             _ => self.apply,
+        }
+    }
+
+    /// Where a project's messages go: its own room, or the group's room with the thread;
+    /// the group itself for `None`.
+    pub fn conversation_of(&self, project: Option<&str>) -> ConversationKey {
+        match project.and_then(|key| self.projects.iter().find(|p| p.key == key)) {
+            Some(p) if p.own_room => ConversationKey {
+                room: p.key.clone(),
+                thread: None,
+                ..self.room.clone()
+            },
+            Some(p) => ConversationKey {
+                thread: Some(p.key.clone()),
+                ..self.room.clone()
+            },
+            None => self.room.clone(),
         }
     }
 
@@ -249,13 +270,15 @@ pub struct WorkItem {
     pub assignees: Vec<String>,
     /// When it should be done.
     pub due: Option<Date>,
+    /// When it starts: set for meetings, whose assignees attend.
+    pub starts: Option<Timestamp>,
     /// The item it is a subtask of.
     pub parent: Option<String>,
     /// The project (thread) key; `None` for the group outside threads.
     pub project: Option<String>,
     /// Free labels.
     pub labels: Vec<String>,
-    /// An artifact with its spec (`a-…`).
+    /// An artifact with its spec, or a meeting's agenda (`a-…`).
     pub spec: Option<String>,
     /// Who made it (a member's name).
     pub author: String,
@@ -268,6 +291,11 @@ pub struct WorkItem {
 }
 
 impl WorkItem {
+    /// A meeting: it has a start time.
+    pub fn is_meeting(&self) -> bool {
+        self.starts.is_some()
+    }
+
     /// Open and past its due date on `today`.
     pub fn overdue(&self, today: Date) -> bool {
         self.status.is_open() && self.due.is_some_and(|d| d < today)
@@ -289,6 +317,8 @@ pub struct NewWorkItem {
     pub assignees: Vec<String>,
     /// When it should be done.
     pub due: Option<Date>,
+    /// When it starts (a meeting).
+    pub starts: Option<Timestamp>,
     /// The item it is a subtask of.
     pub parent: Option<String>,
     /// The project (thread) key.
@@ -315,6 +345,8 @@ pub struct WorkChange {
     pub assignees: Option<Vec<String>>,
     /// New due date.
     pub due: Option<Option<Date>>,
+    /// New start time (a meeting).
+    pub starts: Option<Option<Timestamp>>,
     /// New project.
     pub project: Option<Option<String>>,
     /// New labels (the whole list).
@@ -445,11 +477,13 @@ mod tests {
             projects: vec![Project {
                 key: "t1".into(),
                 name: "Website".into(),
+                own_room: true,
             }],
             members: Vec::new(),
             enabled_by: String::new(),
             created: Timestamp::UNIX_EPOCH,
             updated: Timestamp::UNIX_EPOCH,
+            last_morning: None,
         }
     }
 

@@ -402,14 +402,20 @@ fn spend(state: &mut State, workspace: &str, today: Date, budget: u32) -> bool {
     true
 }
 
-/// Reads `always` workspaces until `stop`.
+/// Reads `always` workspaces and runs their set times (`workspace_schedule`) until `stop`.
 pub(crate) async fn run(shared: Arc<Shared>, stop: okbot_core::CancellationToken) {
+    // Set times are checked every fourth tick (once a minute by default).
+    let mut n: u32 = 0;
     loop {
         tokio::select! {
             () = stop.cancelled() => return,
             () = tokio::time::sleep(shared.config.capture.tick) => {}
         }
         tick(&shared).await;
+        if n.is_multiple_of(4) {
+            crate::workspace_schedule::tick(&shared).await;
+        }
+        n = n.wrapping_add(1);
     }
 }
 
@@ -1084,6 +1090,7 @@ mod tests {
             priority: Priority::Normal,
             assignees: vec![assignee.into()],
             due: None,
+            starts: None,
             parent: None,
             project: None,
             labels: Vec::new(),

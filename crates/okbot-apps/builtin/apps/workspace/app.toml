@@ -25,3 +25,8 @@ path = "/item"
 title = { en = "One item", vi = "Một việc" }
 use_when = { en = "one work item by its id (w-…)", vi = "một việc theo id (w-…)" }
 params = ["id"]
+
+[[view]]
+path = "/decisions"
+title = { en = "Decisions", vi = "Quyết định" }
+use_when = { en = "what the group agreed on", vi = "những gì nhóm đã chốt" }
