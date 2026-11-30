@@ -237,6 +237,14 @@ pub(crate) async fn command(shared: &Shared, rest: &str, event: &InboundEvent) -
     };
     let args = words(rest);
     let sub = args.first().map(|s| s.to_ascii_lowercase());
+    // Digest buttons, pressed in the group.
+    if let (Some(action @ ("accept" | "ignore" | "undo")), Some(id)) = (sub.as_deref(), args.get(1))
+    {
+        if event.is_direct {
+            return "Press it in the group.".into();
+        }
+        return crate::capture::act(shared, event, action, id).await;
+    }
     if !event.is_direct {
         return match find(shared, &event.conversation).await {
             Some((w, _)) => {
@@ -277,7 +285,7 @@ pub(crate) async fn command(shared: &Shared, rest: &str, event: &InboundEvent) -
                 "pause" => Ok(set_state(&mut w, WorkspaceState::Paused)),
                 "resume" => Ok(set_state(&mut w, WorkspaceState::Active)),
                 "off" | "disable" => Ok(set_state(&mut w, WorkspaceState::Off)),
-                "mode" => set_mode(&mut w, args.get(2).map(String::as_str)),
+                "mode" => set_mode(shared, &mut w, args.get(2).map(String::as_str)),
                 _ => settings(shared, event, &mut w, &args[2..]).await,
             };
             let text = match result {
@@ -285,6 +293,17 @@ pub(crate) async fn command(shared: &Shared, rest: &str, event: &InboundEvent) -
                 Err(e) => return e,
             };
             w.updated = now;
+            if action == "mode" && w.mode == WorkspaceMode::Always {
+                let target = ReplyTarget {
+                    conversation: w.room.clone(),
+                    in_reply_to: None,
+                };
+                if let Err(error) = crate::turn::send_to(shared, &target, ALWAYS_NOTICE).await {
+                    return format!(
+                        "I could not tell the group ({error}), so `always` mode stays off."
+                    );
+                }
+            }
             if let Err(error) = store.save_workspace(&w).await {
                 tracing::error!(%error, "saving a workspace failed");
                 return shared.config.replies.error.clone();
@@ -315,23 +334,41 @@ fn set_state(w: &mut Workspace, state: WorkspaceState) -> String {
     }
 }
 
-/// A mode this version can run.
+/// A mode by name.
 fn mode(value: Option<&str>) -> Result<WorkspaceMode, String> {
-    let mode: WorkspaceMode = value.ok_or("Which mode? `mention` or `always`.")?.parse()?;
-    if mode == WorkspaceMode::Always {
-        return Err(
-            "`always` mode (reading every message) is not available in this version \
-                    yet; `mention` mode works now: people mention me to add or change items."
-                .into(),
-        );
-    }
-    Ok(mode)
+    value.ok_or("Which mode? `mention` or `always`.")?.parse()
 }
 
-fn set_mode(w: &mut Workspace, value: Option<&str>) -> Result<String, String> {
+/// Why `always` cannot work in `room`, if it cannot.
+fn always_refused(shared: &Shared, room: &ConversationKey) -> Option<String> {
+    (!crate::capture::can_read_all(shared, room)).then(|| {
+        format!(
+            "`always` needs a platform that gives me every group message; {} does not here \
+             (Discord: set `message_content = true` and turn on the Message Content intent; \
+             Zalo and Google Chat only deliver mentions). `mention` mode works.",
+            room.channel.platform()
+        )
+    })
+}
+
+fn set_mode(shared: &Shared, w: &mut Workspace, value: Option<&str>) -> Result<String, String> {
     let mode = mode(value)?;
+    if mode == WorkspaceMode::Always
+        && let Some(why) = always_refused(shared, &w.room)
+    {
+        return Err(why);
+    }
     w.mode = mode;
-    Ok(format!("**{}** is in {mode} mode.", w.name))
+    Ok(if mode == WorkspaceMode::Always {
+        format!(
+            "**{}** is in always mode: I read every message there and post what I would change \
+             ({}). I told the group.",
+            w.name,
+            w.apply_at(Timestamp::now())
+        )
+    } else {
+        format!("**{}** is in {mode} mode.", w.name)
+    })
 }
 
 async fn settings(
@@ -430,10 +467,20 @@ fn on_off(value: &str) -> Result<bool, String> {
     }
 }
 
+/// Said in the group whenever it switches to `always` mode: people must know a bot reads
+/// everything.
+const ALWAYS_NOTICE: &str = "👀 **Always mode is on** for this workspace: I read every message \
+here to keep its tasks and status up to date, and post what I would change. An admin can pause it \
+(`/workspace pause` in a direct chat with me).";
+
 const NOTICE: &str = "📋 This group is now a **workspace**: I keep its work items (tasks, \
 subtasks, status, progress, assignees, due dates); each thread is a project. Mention me to add or \
 change one (\"@me Minh sends the quote by Friday\"), and send `/board` to see them all.";
 
+#[allow(
+    clippy::too_many_lines,
+    reason = "checks in order, then the notice, then the record"
+)]
 async fn enable(shared: &Shared, args: &[String], event: &InboundEvent, now: Timestamp) -> String {
     if !shared.is_admin(event).await {
         return "Only an admin of the bot can turn a workspace on.".into();
@@ -508,7 +555,17 @@ async fn enable(shared: &Shared, args: &[String], event: &InboundEvent, now: Tim
         conversation: room.clone(),
         in_reply_to: None,
     };
-    if let Err(error) = crate::turn::send_to(shared, &target, NOTICE).await {
+    if mode == WorkspaceMode::Always
+        && let Some(why) = always_refused(shared, &room)
+    {
+        return why;
+    }
+    let notice = if mode == WorkspaceMode::Always {
+        format!("{NOTICE}\n\n{ALWAYS_NOTICE}")
+    } else {
+        NOTICE.to_string()
+    };
+    if let Err(error) = crate::turn::send_to(shared, &target, &notice).await {
         return format!(
             "I could not post in that group ({error}). Is the bot a member, allowed to send \
              messages there?"

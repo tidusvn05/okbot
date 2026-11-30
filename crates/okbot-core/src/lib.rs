@@ -130,7 +130,7 @@ pub use task::{
 };
 pub use webhook::{WebhookHandler, WebhookRequest, WebhookResponse};
 pub use workspace::{
-    ApplyPolicy, Member, NewWorkItem, Priority, Project, WorkChange, WorkEvent, WorkItem,
+    ApplyPolicy, Decision, Member, NewWorkItem, Priority, Project, WorkChange, WorkEvent, WorkItem,
     WorkStatus, Workspace, WorkspaceError, WorkspaceMode, WorkspaceState, WorkspaceStore,
 };
 

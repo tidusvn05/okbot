@@ -8,8 +8,8 @@ use jiff::Timestamp;
 use jiff::civil::Date;
 use jiff::tz::TimeZone;
 use okbot_core::{
-    ApplyPolicy, ConversationKey, Member, NewWorkItem, Priority, Project, WorkChange, WorkEvent,
-    WorkItem, WorkStatus, Workspace, WorkspaceError, WorkspaceMode,
+    ApplyPolicy, ConversationKey, Decision, Member, NewWorkItem, Priority, Project, WorkChange,
+    WorkEvent, WorkItem, WorkStatus, Workspace, WorkspaceError, WorkspaceMode,
 };
 use serde_json::{Value, json};
 
@@ -635,6 +635,80 @@ impl Workspaces {
         Ok(item)
     }
 
+    fn decisions_dir(w: &Workspace) -> String {
+        format!("{}/decisions", folder(&w.room))
+    }
+
+    /// The workspace's decisions, oldest first.
+    pub(crate) fn decisions(&self, w: &Workspace) -> Vec<Decision> {
+        let Ok(entries) = std::fs::read_dir(self.root.join(Self::decisions_dir(w))) else {
+            return Vec::new();
+        };
+        let mut files: Vec<PathBuf> = entries
+            .filter_map(Result::ok)
+            .map(|e| e.path())
+            .filter(|p| p.extension().is_some_and(|x| x == "md"))
+            .filter(|p| p.file_name().is_some_and(|n| n != "index.md"))
+            .collect();
+        files.sort();
+        let mut out = Vec::new();
+        for path in files {
+            let Ok(text) = std::fs::read_to_string(&path) else {
+                continue;
+            };
+            for line in text.lines().filter_map(|l| l.strip_prefix("- ")) {
+                let mut parts = line.splitn(4, " · ");
+                let (Some(at), Some(by), Some(project), Some(text)) =
+                    (parts.next(), parts.next(), parts.next(), parts.next())
+                else {
+                    continue;
+                };
+                let Ok(at) = at.parse() else { continue };
+                out.push(Decision {
+                    at,
+                    by: by.to_string(),
+                    project: (project != "-").then(|| project.trim_start_matches('#').to_string()),
+                    text: text.to_string(),
+                });
+            }
+        }
+        out
+    }
+
+    /// Appends a decision to its month's file.
+    pub(crate) fn add_decision(&self, w: &Workspace, d: &Decision) -> Result<(), WorkspaceError> {
+        let text = one_line(&d.text);
+        if text.is_empty() {
+            return Err(invalid("a decision needs a text"));
+        }
+        let dir = Self::decisions_dir(w);
+        std::fs::create_dir_all(self.root.join(&dir)).map_err(backend)?;
+        let month = d.at.to_zoned(self.tz.clone()).strftime("%Y-%m").to_string();
+        let path = self.root.join(format!("{dir}/{month}.md"));
+        let mut doc = std::fs::read_to_string(&path).unwrap_or_else(|_| {
+            format!(
+                "---\ntype: Decisions\ntitle: {}\ndescription: {}\ntags: [task]\nlang: en\n\
+                 status: stable\nupdated: {month}-01\nworkspace: {}\n\
+                 generated: {{by: okbot, at: \"{month}-01\"}}\n---\n\n# Decisions, {month}\n\n",
+                quote(&format!("Decisions of {} in {month}", w.name)),
+                quote(&format!("What the group {} agreed on in {month}.", w.name)),
+                w.id
+            )
+        });
+        let project = d
+            .project
+            .as_deref()
+            .map_or_else(|| "-".to_string(), |p| format!("#{p}"));
+        let _ = writeln!(
+            doc,
+            "- {} · {} · {project} · {text}",
+            time(d.at),
+            one_line(&d.by)
+        );
+        write_atomic(&path, &doc).map_err(backend)?;
+        reindex(&self.root, &dir).map_err(backend)
+    }
+
     /// Deletes an item and its subtasks.
     pub(crate) fn delete(&self, w: &Workspace, id: &str) -> Result<WorkItem, WorkspaceError> {
         let item = self.find(w, id)?;
@@ -790,6 +864,31 @@ mod tests {
         assert_eq!(s.items(&w)[0].id, item.id, "newest change first");
         s.delete(&w, &item.id).unwrap();
         assert!(s.items(&w).is_empty(), "subtasks go with their parent");
+    }
+
+    #[test]
+    fn decisions_are_kept_by_month() {
+        let (_dir, s, w) = setup();
+        let at = |t: i64| Timestamp::from_second(t).unwrap();
+        for (t, text) in [
+            (1_800_000_000, "Use supplier B"),
+            (1_803_000_000, "Ship on Friday"),
+        ] {
+            s.add_decision(
+                &w,
+                &Decision {
+                    at: at(t),
+                    by: "An".into(),
+                    project: Some("t1".into()),
+                    text: text.into(),
+                },
+            )
+            .unwrap();
+        }
+        let all = s.decisions(&w);
+        assert_eq!(all.len(), 2);
+        assert_eq!(all[0].text, "Use supplier B");
+        assert_eq!(all[1].project.as_deref(), Some("t1"));
     }
 
     #[test]

@@ -332,6 +332,19 @@ impl WorkChange {
     }
 }
 
+/// Something the group agreed on (ADR 0022).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Decision {
+    /// When it was recorded.
+    pub at: Timestamp,
+    /// Who recorded or proposed it (a member's name).
+    pub by: String,
+    /// The project (thread) key, `None` for the group.
+    pub project: Option<String>,
+    /// What was decided, one line.
+    pub text: String,
+}
+
 /// Why a workspace call failed.
 #[derive(Debug, thiserror::Error)]
 #[non_exhaustive]
@@ -388,6 +401,16 @@ pub trait WorkspaceStore: Send + Sync {
         by: &str,
         change: WorkChange,
     ) -> Result<WorkItem, WorkspaceError>;
+
+    /// The workspace's decisions, oldest first.
+    async fn decisions(&self, workspace: &Workspace) -> Result<Vec<Decision>, WorkspaceError>;
+
+    /// Records a decision.
+    async fn add_decision(
+        &self,
+        workspace: &Workspace,
+        decision: Decision,
+    ) -> Result<(), WorkspaceError>;
 
     /// Deletes an item and its subtasks; returns the item.
     async fn delete_item(

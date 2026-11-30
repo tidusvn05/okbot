@@ -359,6 +359,14 @@ impl okbot_core::Channel for FakeChannel {
         &self.id
     }
 
+    fn sees_group_messages(&self) -> bool {
+        true
+    }
+
+    fn mention(&self, user: &okbot_core::UserId) -> Option<String> {
+        Some(format!("<@{user}>"))
+    }
+
     fn caps(&self) -> &okbot_core::ChannelCaps {
         &self.caps
     }

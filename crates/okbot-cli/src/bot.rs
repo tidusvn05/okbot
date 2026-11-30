@@ -89,6 +89,43 @@ pub(crate) fn agent_probe_chain(config: &Config) -> anyhow::Result<AgentChain> {
     agent_chain_with_sessions(config, false)
 }
 
+/// The agent that reads `always` workspaces in batches (ADR 0022): one CLI, a small model, no
+/// sessions, one run at a time.
+pub(crate) fn triage_agent(config: &Config) -> anyhow::Result<AgentChain> {
+    let name = config
+        .workspaces
+        .triage_agent
+        .clone()
+        .or_else(|| config.agent.chain.first().cloned())
+        .context("[agent] chain is empty")?;
+    let provider =
+        okbot_agent::parse_provider(&name).with_context(|| format!("unknown agent `{name}`"))?;
+    let settings = config
+        .agent
+        .providers
+        .get(&name)
+        .cloned()
+        .unwrap_or_default();
+    let mut scrub = EnvScrub::default();
+    for secret in config.secret_names() {
+        scrub = scrub.with_name(secret);
+    }
+    let backend = CliBackend::new(CliBackendConfig {
+        provider,
+        binary: settings.cli.as_ref().map(|path| config.path(path)),
+        model: config.workspaces.triage_model.clone().or(settings.model),
+        scrub,
+        env: agent_env(config),
+    })
+    .with_context(|| format!("triage agent `{name}`"))?
+    .without_sessions();
+    let mut chain = AgentChain::new(vec![Arc::new(backend)], 1);
+    if let Some(slots) = machine_slots()? {
+        chain = chain.machine_slots(slots);
+    }
+    Ok(chain)
+}
+
 fn agent_chain_with_sessions(config: &Config, sessions: bool) -> anyhow::Result<AgentChain> {
     let env = agent_env(config);
     let mut scrub = EnvScrub::default();
@@ -200,6 +237,7 @@ pub(crate) fn runtime_config(config: &Config) -> anyhow::Result<RuntimeConfig> {
     rc.automations = automations(config)?;
     rc.teams = team_policies(config);
     rc.apps = apps_config(config)?;
+    rc.max_triage_runs_per_day = config.workspaces.max_triage_runs_per_day;
     rc.limits = okbot_runtime::Limits {
         turns_per_day: config.limits.turns_per_day,
         tokens_per_day: config.limits.tokens_per_day,
@@ -294,12 +332,17 @@ pub(crate) fn apps(config: &Config) -> Option<(okbot_apps::Catalog, Option<Strin
 pub(crate) fn with_knowledge(
     builder: okbot_runtime::RuntimeBuilder,
     knowledge: Arc<okbot_knowledge::Knowledge>,
+    workspaces: bool,
 ) -> okbot_runtime::RuntimeBuilder {
     let builder = builder
         .knowledge(knowledge.clone() as Arc<dyn KnowledgeProvider>)
         .memory(knowledge.clone() as Arc<dyn okbot_core::MemoryStore>)
-        .tasks(knowledge.clone() as Arc<dyn okbot_core::TaskStore>)
-        .workspaces(knowledge.clone() as Arc<dyn okbot_core::WorkspaceStore>);
+        .tasks(knowledge.clone() as Arc<dyn okbot_core::TaskStore>);
+    let builder = if workspaces {
+        builder.workspaces(knowledge.clone() as Arc<dyn okbot_core::WorkspaceStore>)
+    } else {
+        builder
+    };
     if knowledge.artifacts_enabled() {
         builder.artifacts(knowledge as Arc<dyn okbot_core::ArtifactStore>)
     } else {
@@ -935,7 +978,10 @@ pub(crate) async fn build(config: &Config, stop: CancellationToken) -> anyhow::R
         .store(store.clone())
         .agent(Arc::new(chain))
         .renderer(Arc::new(MarkdownRenderer));
-    builder = with_knowledge(builder, knowledge);
+    builder = with_knowledge(builder, knowledge, config.workspaces.enabled);
+    if config.workspaces.enabled {
+        builder = builder.triage_agent(Arc::new(triage_agent(config)?));
+    }
     if let Some(charts) = charts(config)? {
         builder = builder.charts(charts);
     }

@@ -451,6 +451,8 @@ mod tests {
             tasks: Some(tasks.clone()),
             artifacts: None,
             workspaces: None,
+            triage: None,
+            live: crate::capture::Live::default(),
             renderer: Arc::new(PlainRenderer),
             charts: None,
             clock: clock.clone(),

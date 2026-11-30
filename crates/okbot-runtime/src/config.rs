@@ -226,6 +226,37 @@ pub struct RuntimeConfig {
     pub teams: Vec<TeamPolicy>,
     /// Apps (`[apps]`, ADR 0019).
     pub apps: AppsConfig,
+    /// Batches an `always` workspace may send to triage per day (`[workspaces]`, ADR 0022).
+    pub max_triage_runs_per_day: u32,
+    /// When `always` workspaces send their batches (tests shorten it).
+    pub capture: CaptureTiming,
+}
+
+/// When an `always` workspace's buffered messages go to triage (design-workspaces §6.3).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct CaptureTiming {
+    /// How often buffers are checked.
+    pub tick: Duration,
+    /// A thread quiet this long sends its batch.
+    pub quiet: Duration,
+    /// A strong signal ("done", a member with a date) waits only this long.
+    pub signal_wait: Duration,
+    /// The oldest message waits at most this long; a buffer without signals is then dropped.
+    pub max_wait: Duration,
+    /// One thread is read at most this often, unless a strong signal waits.
+    pub min_interval: Duration,
+}
+
+impl Default for CaptureTiming {
+    fn default() -> Self {
+        Self {
+            tick: Duration::from_secs(15),
+            quiet: Duration::from_secs(120),
+            signal_wait: Duration::from_secs(30),
+            max_wait: Duration::from_secs(15 * 60),
+            min_interval: Duration::from_secs(10 * 60),
+        }
+    }
 }
 
 /// `[apps]`: web pages behind chat summaries (ADR 0019).
@@ -719,6 +750,8 @@ impl RuntimeConfig {
             console_owner: None,
             teams: Vec::new(),
             apps: AppsConfig::default(),
+            max_triage_runs_per_day: 200,
+            capture: CaptureTiming::default(),
         }
     }
 

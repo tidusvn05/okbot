@@ -803,13 +803,27 @@ impl Channel for DiscordChannel {
         to: &ReplyTarget,
         message: &RenderedMessage,
     ) -> Result<SentRef, ChannelError> {
+        self.send_mentioning(to, message, &[]).await
+    }
+
+    async fn send_mentioning(
+        &self,
+        to: &ReplyTarget,
+        message: &RenderedMessage,
+        users: &[UserId],
+    ) -> Result<SentRef, ChannelError> {
         let channel = parse_id(&to.conversation.room)?;
-        let none = AllowedMentions::default();
+        // Only the users named here are notified; never everyone, roles or anyone the text
+        // happens to mention.
+        let mut allowed = AllowedMentions::default();
+        for user in users {
+            allowed.users.push(parse_id(user.as_str())?);
+        }
         let mut request = self
             .http
             .create_message(channel)
             .content(&message.text)
-            .allowed_mentions(Some(&none));
+            .allowed_mentions(Some(&allowed));
         if let Some(reply) = &to.in_reply_to {
             request = request
                 .reply(parse_id(reply.as_str())?)
@@ -825,6 +839,17 @@ impl Channel for DiscordChannel {
             target: to.clone(),
             message_id: MessageId::new(sent.id.to_string()),
         })
+    }
+
+    fn sees_group_messages(&self) -> bool {
+        self.intents.contains(Intents::MESSAGE_CONTENT)
+    }
+
+    fn mention(&self, user: &UserId) -> Option<String> {
+        user.as_str()
+            .parse::<u64>()
+            .ok()
+            .map(|id| format!("<@{id}>"))
     }
 
     async fn thread_parent(

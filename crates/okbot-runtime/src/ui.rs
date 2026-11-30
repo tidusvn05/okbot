@@ -759,6 +759,35 @@ impl View {
         }
     }
 
+    /// A line and buttons that run workspace digest actions (`/workspace accept …`, ADR 0022);
+    /// anyone the bot answers in the group may press them.
+    pub(crate) fn actions(text: String, buttons: Vec<(String, String)>) -> Self {
+        Self {
+            text,
+            cards: Vec::new(),
+            choices: Vec::new(),
+            placeholder: None,
+            form: None,
+            links: Vec::new(),
+            commands: buttons
+                .into_iter()
+                .enumerate()
+                .map(|(i, (label, command))| CommandButton {
+                    label,
+                    command,
+                    style: if i == 0 {
+                        ButtonStyle::Primary
+                    } else {
+                        ButtonStyle::Secondary
+                    },
+                    approval: None,
+                })
+                .collect(),
+            apps: Vec::new(),
+            allowed: Vec::new(),
+        }
+    }
+
     /// Its app buttons, for [`crate::apps::check_view`] to fill in and check.
     pub(crate) fn apps_mut(&mut self) -> &mut Vec<AppButton> {
         &mut self.apps
@@ -1571,7 +1600,10 @@ pub(crate) async fn answer(shared: Arc<Shared>, answer: PromptAnswer) {
     };
     let command = state.commands.get(&answer.button);
     // Still a `[[command]]` of this bot, never a built-in: the bot may have changed since.
-    if command.is_some() && command_line(&text, &shared.config.commands).is_err() {
+    if command.is_some()
+        && command_line(&text, &shared.config.commands).is_err()
+        && !crate::capture::is_action(&text)
+    {
         tracing::warn!(prompt = %answer.prompt, "a button's command is no longer a [[command]]");
         return;
     }

@@ -943,6 +943,26 @@ impl okbot_core::WorkspaceStore for Knowledge {
         .await
     }
 
+    async fn decisions(
+        &self,
+        workspace: &okbot_core::Workspace,
+    ) -> Result<Vec<okbot_core::Decision>, okbot_core::WorkspaceError> {
+        let w = workspace.clone();
+        self.workspace_call(None, move |s| Ok(s.decisions(&w)))
+            .await
+    }
+
+    async fn add_decision(
+        &self,
+        workspace: &okbot_core::Workspace,
+        decision: okbot_core::Decision,
+    ) -> Result<(), okbot_core::WorkspaceError> {
+        let w = workspace.clone();
+        let message = format!("workspaces: {} decision ({})", w.id, decision.by);
+        self.workspace_call(Some(message), move |s| s.add_decision(&w, &decision))
+            .await
+    }
+
     async fn delete_item(
         &self,
         workspace: &okbot_core::Workspace,

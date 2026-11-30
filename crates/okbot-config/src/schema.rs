@@ -22,6 +22,8 @@ pub(crate) struct File {
     #[serde(default)]
     pub(crate) artifacts: ArtifactsSection,
     #[serde(default)]
+    pub(crate) workspaces: WorkspacesSection,
+    #[serde(default)]
     pub(crate) channels: ChannelsSection,
     #[serde(default)]
     pub(crate) people: BTreeMap<String, PersonSection>,
@@ -894,6 +896,40 @@ fn default_artifact_quota_bot() -> ByteSize {
 
 fn default_keep_versions() -> u32 {
     10
+}
+
+/// `[workspaces]` (ADR 0022): groups whose work the bot tracks.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct WorkspacesSection {
+    /// Workspaces may be turned on in chat. Default: on.
+    #[serde(default = "yes")]
+    pub enabled: bool,
+    /// The agent CLI that reads `always` workspaces in batches; default: the first of
+    /// `[agent] chain`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub triage_agent: Option<String>,
+    /// A small, fast model for it, in the CLI's format (`haiku`); default: the CLI's own.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub triage_model: Option<String>,
+    /// Batches read per workspace and day, at most.
+    #[serde(default = "default_triage_runs")]
+    pub max_triage_runs_per_day: u32,
+}
+
+fn default_triage_runs() -> u32 {
+    200
+}
+
+impl Default for WorkspacesSection {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            triage_agent: None,
+            triage_model: None,
+            max_triage_runs_per_day: default_triage_runs(),
+        }
+    }
 }
 
 impl Default for ArtifactsSection {
