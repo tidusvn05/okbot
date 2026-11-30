@@ -297,7 +297,7 @@ Each proposal gets one of three outcomes:
 | **suggest** | `create`, `subtask`, a new assignee, a changed due date, `meeting`; any proposal between 0.5 and the apply threshold |
 | **drop** | confidence < 0.5; an item that a person changed in the last 10 minutes (people win) |
 
-`apply_policy = "suggest"` (default for the first week of a workspace) suggests everything;
+`apply_policy = "suggest"` (the default for the first `apply_trial = "7d"` of a workspace, §16) suggests everything;
 `"auto"` uses the table; `"log"` applies nothing and lists proposals only in the app (a quiet
 trial). Suggestions expire after 48 hours.
 
@@ -480,6 +480,7 @@ pressed a button in the group, or whom an admin added), as for the other apps.
 enabled = true                   # the feature; workspaces themselves are turned on in chat
 default_mode = "mention"
 apply_policy = "suggest"         # suggest, auto, log; per workspace too
+apply_trial = "7d"               # suggest this long, then auto ("0": stay on apply_policy)
 max_triage_runs_per_day = 1000   # the whole bot
 keep_captured = "0"
 
@@ -528,10 +529,16 @@ the board.
   assistant (team peers, ADR 0014) instead of from this bot.
 - **Sync** with Linear, Jira or Notion through `[[mcp]]`, item by item.
 
-## 16. Open questions
+## 16. Resolved questions (2026-11-30)
 
-1. Which bot hosts the workspaces: `dassistant` (personal, so members are admitted to workspaces
-   only, §3.3) or a new `team` bot?
-2. Which platforms do the groups use? `always` needs Discord, Slack or Telegram (§4.1).
-3. Default `apply_policy` for new workspaces: `suggest` (this design) or `auto`?
-4. Team morning summary in the group by default, or only direct morning lists?
+1. **Host bot**: a separate `team` bot, planned later by the maintainer. Personal-bot admission
+   (§3.3) stays in the design but is not part of W1; it can follow if someone asks for it.
+2. **Platform**: Discord first. `always` works there with `message_content = true`, threads are
+   projects (forum posts too), and buttons and mentions are available. Other platforms follow the
+   same design; Zalo and Google Chat in `mention` mode only.
+3. **Default `apply_policy`**: `suggest` for the first 7 days of a workspace, then `auto`; the
+   workspace admins get a direct message when it switches, with a button to stay on `suggest`.
+   Setting `apply_policy` explicitly turns the switch off (`apply_trial = "7d"`, `"0"` for none).
+4. **Where messages go**: the rule of §7.1 holds. What concerns several people goes to the group
+   (team summary, meeting reminders, escalations, digests); what concerns one person goes to their
+   direct chat (nudges, morning list). The team summary is on by default.
