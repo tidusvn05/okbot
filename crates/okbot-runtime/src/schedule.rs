@@ -450,6 +450,7 @@ mod tests {
             memory: None,
             tasks: Some(tasks.clone()),
             artifacts: None,
+            workspaces: None,
             renderer: Arc::new(PlainRenderer),
             charts: None,
             clock: clock.clone(),

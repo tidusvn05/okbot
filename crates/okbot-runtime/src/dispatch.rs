@@ -290,6 +290,10 @@ async fn worker(
         // Commands run alone, in order with the messages around them. Another bot's text is
         // never a command.
         let peer = crate::team::is_peer(&first.0);
+        // A workspace learns its threads and members from every message it receives.
+        if !peer && !first.0.is_direct {
+            crate::workspace::observe(&shared, &first.0).await;
+        }
         if !peer && let Some(command) = Command::parse(&first.0.text) {
             if let Command::App(rest) = &command {
                 crate::apps::command(&shared, rest, &first.0).await;
@@ -297,6 +301,10 @@ async fn worker(
             }
             if command == Command::Artifacts {
                 crate::app_artifacts::command(&shared, &first.0).await;
+                continue;
+            }
+            if let Command::Board(rest) = &command {
+                crate::workspace::board(&shared, rest, &first.0).await;
                 continue;
             }
             let offer_tasks = matches!(command, Command::Tasks(_)) && shared.tasks.is_some();

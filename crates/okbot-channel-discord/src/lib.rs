@@ -66,6 +66,8 @@ pub struct DiscordChannel {
     v2: Mutex<HashMap<String, (Instant, String)>>,
     /// Commands for the `/` menu, registered when the gateway connects.
     commands: Mutex<Vec<okbot_core::CommandInfo>>,
+    /// What `thread_parent` learned per room: threads keep their parent, so this never expires.
+    parents: Mutex<HashMap<String, Option<okbot_core::ThreadParent>>>,
 }
 
 /// How long this process remembers a prompt: as long as the runtime keeps its view (ADR 0015).
@@ -244,6 +246,7 @@ impl DiscordChannel {
             prompts: Mutex::new(HashMap::new()),
             v2: Mutex::new(HashMap::new()),
             commands: Mutex::new(Vec::new()),
+            parents: Mutex::new(HashMap::new()),
         }
     }
 
@@ -822,6 +825,43 @@ impl Channel for DiscordChannel {
             target: to.clone(),
             message_id: MessageId::new(sent.id.to_string()),
         })
+    }
+
+    async fn thread_parent(
+        &self,
+        conversation: &ConversationKey,
+    ) -> Option<okbot_core::ThreadParent> {
+        conversation.space.as_ref()?;
+        let room = conversation.room.clone();
+        if let Some(known) = self
+            .parents
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .get(&room)
+        {
+            return known.clone();
+        }
+        let id = parse_id(&room).ok()?;
+        let channel = self.http.channel(id).await.ok()?.model().await.ok()?;
+        let parent = channel
+            .kind
+            .is_thread()
+            .then(|| {
+                channel.parent_id.map(|p| okbot_core::ThreadParent {
+                    room: p.to_string(),
+                    name: channel.name.clone().unwrap_or_default(),
+                })
+            })
+            .flatten();
+        let mut map = self
+            .parents
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if map.len() > 10_000 {
+            map.clear();
+        }
+        map.insert(room, parent.clone());
+        parent
     }
 
     async fn open_direct(&self, user: &UserId) -> Result<ConversationKey, ChannelError> {

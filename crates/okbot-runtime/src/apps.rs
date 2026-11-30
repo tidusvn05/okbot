@@ -273,6 +273,14 @@ pub(crate) async fn admit(
     {
         return Err(format!("{title} cannot be opened from this room."));
     }
+    // A workspace's items belong to its group: the app opens from there only (ADR 0022).
+    if info.permissions.contains(&AppPermission::WorkspaceRead)
+        && (direct || crate::workspace::find(shared, conversation).await.is_none())
+    {
+        return Err(format!(
+            "{title} opens from a workspace group: send `/board` there."
+        ));
+    }
     // Automations act for the whole bot: their app is for administrators (ADR 0013).
     if info.permissions.contains(&AppPermission::AutomationsRead) && !shared.is_admin(&event).await
     {
@@ -316,6 +324,11 @@ fn missing(shared: &Shared, permission: &AppPermission) -> Option<&'static str> 
         }
         AppPermission::NotesRead | AppPermission::KnowledgeRead if shared.knowledge.is_none() => {
             Some("The knowledge base and notes")
+        }
+        AppPermission::WorkspaceRead | AppPermission::WorkspaceWrite
+            if shared.workspaces.is_none() =>
+        {
+            Some("Workspaces")
         }
         _ => None,
     }

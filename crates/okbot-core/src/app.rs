@@ -55,6 +55,10 @@ pub enum AppPermission {
     ArtifactsRead,
     /// Rename and delete artifacts.
     ArtifactsWrite,
+    /// Read the workspace of the group the app was opened from (ADR 0022).
+    WorkspaceRead,
+    /// Add, change and delete its work items.
+    WorkspaceWrite,
     /// One tool of one `[[mcp]]` server, through the gateway.
     Mcp {
         /// The `[[mcp]]` server.
@@ -66,7 +70,7 @@ pub enum AppPermission {
 
 impl AppPermission {
     /// Every permission without arguments, as written in manifests.
-    pub const FIXED: [(&'static str, Self); 13] = [
+    pub const FIXED: [(&'static str, Self); 15] = [
         ("me", Self::Me),
         ("tasks:read", Self::TasksRead),
         ("tasks:write", Self::TasksWrite),
@@ -80,6 +84,8 @@ impl AppPermission {
         ("connections:read", Self::ConnectionsRead),
         ("artifacts:read", Self::ArtifactsRead),
         ("artifacts:write", Self::ArtifactsWrite),
+        ("workspace:read", Self::WorkspaceRead),
+        ("workspace:write", Self::WorkspaceWrite),
     ];
 
     /// A line for people deciding whether to grant it.
@@ -98,6 +104,8 @@ impl AppPermission {
             Self::ConnectionsRead => "list connected accounts (never their tokens)".into(),
             Self::ArtifactsRead => "list and open the pages and files made for you".into(),
             Self::ArtifactsWrite => "rename and delete those pages and files".into(),
+            Self::WorkspaceRead => "read the work items of the group's workspace".into(),
+            Self::WorkspaceWrite => "add, change and delete the group's work items".into(),
             Self::Mcp { server, tool } => format!("call `{tool}` of the `{server}` server"),
         }
     }

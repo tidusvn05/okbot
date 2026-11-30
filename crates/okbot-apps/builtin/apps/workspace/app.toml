@@ -1,0 +1,27 @@
+name = "workspace"
+title = { en = "Workspace", vi = "Không gian làm việc" }
+version = "0.16.0"
+api = 1
+description = { en = "A group's work items: a board by status, a list, and each item with its subtasks and history.", vi = "Công việc của nhóm: bảng theo trạng thái, danh sách, và từng việc với việc con và lịch sử." }
+license = "MIT OR Apache-2.0"
+permissions = ["me", "workspace:read", "workspace:write"]
+
+[agent]
+use_when = { en = "in a workspace group: the group's tasks, their status and who does what", vi = "trong nhóm có workspace: công việc của nhóm, trạng thái và ai làm gì" }
+
+[[view]]
+path = "/"
+title = { en = "Board", vi = "Bảng" }
+use_when = { en = "the board by status, of one project (thread) or mine", vi = "bảng theo trạng thái, của một project (thread) hoặc của tôi" }
+params = ["project", "mine"]
+
+[[view]]
+path = "/list"
+title = { en = "List", vi = "Danh sách" }
+params = ["project", "mine"]
+
+[[view]]
+path = "/item"
+title = { en = "One item", vi = "Một việc" }
+use_when = { en = "one work item by its id (w-…)", vi = "một việc theo id (w-…)" }
+params = ["id"]

@@ -139,6 +139,7 @@ fn tools() -> Vec<Tool> {
     ];
     tools.extend(crate::task_tools::tools());
     tools.extend(crate::artifact_tools::tools());
+    tools.extend(crate::workspace_tools::tools());
     tools.extend(crate::inbox::tools());
     tools
 }
@@ -265,6 +266,8 @@ const READ_TOOLS: &[&str] = &[
     "artifact_list",
     "artifact_get",
     "attachment_view",
+    "work_list",
+    "work_get",
 ];
 
 impl BotServer {
@@ -383,6 +386,9 @@ impl BotServer {
             "artifact_save" | "artifact_list" | "artifact_get" if k.artifacts_enabled() => {
                 crate::artifact_tools::call(k, who, name, args).await
             }
+            "work_list" | "work_get" | "work_create" | "work_update" => {
+                crate::workspace_tools::call(k, who, name, args).await
+            }
             other => Err(format!("unknown tool {other}")),
         }
     }
@@ -396,8 +402,9 @@ impl ServerHandler for BotServer {
                 env!("CARGO_PKG_VERSION"),
             ))
             .with_instructions(format!(
-                "{INSTRUCTIONS}\n{}",
-                crate::artifact_tools::INSTRUCTIONS
+                "{INSTRUCTIONS}\n{}\n{}",
+                crate::artifact_tools::INSTRUCTIONS,
+                crate::workspace_tools::INSTRUCTIONS
             ))
     }
 
@@ -406,22 +413,34 @@ impl ServerHandler for BotServer {
         _request: Option<PaginatedRequestParams>,
         context: RequestContext<RoleServer>,
     ) -> impl Future<Output = Result<ListToolsResult, ErrorData>> + MaybeSendFuture + '_ {
-        let read_only = context
+        let run = context
             .extensions
             .get::<axum::http::request::Parts>()
             .and_then(|p| p.headers.get(axum::http::header::AUTHORIZATION))
             .and_then(|v| v.to_str().ok())
             .and_then(|v| v.strip_prefix("Bearer "))
-            .and_then(|t| self.tokens.context(t.trim()))
-            .is_some_and(|c| c.read_only);
-        let mut tools = tools();
-        if !self.knowledge.artifacts_enabled() {
-            tools.retain(|t| !t.name.starts_with("artifact_"));
+            .and_then(|t| self.tokens.context(t.trim()));
+        async move {
+            let read_only = run.as_ref().is_some_and(|c| c.read_only);
+            let mut tools = tools();
+            if !self.knowledge.artifacts_enabled() {
+                tools.retain(|t| !t.name.starts_with("artifact_"));
+            }
+            // Work items exist only in an active workspace.
+            let workspace = match &run {
+                Some(c) => crate::workspace_tools::active(&self.knowledge, &c.who)
+                    .await
+                    .is_some(),
+                None => false,
+            };
+            if !workspace {
+                tools.retain(|t| !t.name.starts_with("work_"));
+            }
+            if read_only {
+                tools.retain(|t| READ_TOOLS.contains(&t.name.as_ref()));
+            }
+            Ok(ListToolsResult::with_all_items(tools))
         }
-        if read_only {
-            tools.retain(|t| READ_TOOLS.contains(&t.name.as_ref()));
-        }
-        std::future::ready(Ok(ListToolsResult::with_all_items(tools)))
     }
 
     fn call_tool(

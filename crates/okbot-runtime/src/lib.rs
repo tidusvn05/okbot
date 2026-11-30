@@ -11,6 +11,7 @@
 mod app_api;
 mod app_artifacts;
 mod app_data;
+mod app_workspace;
 mod apps;
 mod automation;
 mod command;
@@ -39,6 +40,7 @@ mod team;
 mod test_support;
 mod turn;
 mod ui;
+mod workspace;
 
 use std::collections::HashMap;
 use std::net::SocketAddr;
@@ -131,6 +133,8 @@ pub(crate) struct Shared {
     pub(crate) tasks: Option<Arc<dyn TaskStore>>,
     /// Pages and files the agent made (ADR 0021).
     pub(crate) artifacts: Option<Arc<dyn okbot_core::ArtifactStore>>,
+    /// Groups whose work the bot tracks (ADR 0022).
+    pub(crate) workspaces: Option<Arc<dyn okbot_core::WorkspaceStore>>,
     pub(crate) renderer: Arc<dyn Renderer>,
     /// Draws the charts of interactive views as pictures (ADR 0016); none keeps them text.
     pub(crate) charts: Option<Arc<dyn okbot_core::ChartRenderer>>,
@@ -284,6 +288,7 @@ pub struct RuntimeBuilder {
     memory: Option<Arc<dyn MemoryStore>>,
     tasks: Option<Arc<dyn TaskStore>>,
     artifacts: Option<Arc<dyn okbot_core::ArtifactStore>>,
+    workspaces: Option<Arc<dyn okbot_core::WorkspaceStore>>,
     renderer: Option<Arc<dyn Renderer>>,
     charts: Option<Arc<dyn okbot_core::ChartRenderer>>,
     clock: Arc<dyn Clock>,
@@ -354,6 +359,13 @@ impl RuntimeBuilder {
         self
     }
 
+    /// Sets the workspace store (optional; enables `/workspace`, `/board` and the workspace
+    /// app, ADR 0022).
+    pub fn workspaces(mut self, workspaces: Arc<dyn okbot_core::WorkspaceStore>) -> Self {
+        self.workspaces = Some(workspaces);
+        self
+    }
+
     /// Sets the renderer (required).
     pub fn renderer(mut self, renderer: Arc<dyn Renderer>) -> Self {
         self.renderer = Some(renderer);
@@ -406,6 +418,7 @@ impl RuntimeBuilder {
             memory: self.memory,
             tasks: self.tasks,
             artifacts: self.artifacts,
+            workspaces: self.workspaces,
             renderer: self.renderer.ok_or(BuildError::Missing("renderer"))?,
             charts: self.charts,
             clock: self.clock,
@@ -525,6 +538,7 @@ impl Runtime {
             memory: None,
             tasks: None,
             artifacts: None,
+            workspaces: None,
             renderer: None,
             charts: None,
             clock: Arc::new(SystemClock),

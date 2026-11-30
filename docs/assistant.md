@@ -112,6 +112,16 @@ room = "zgr-…"
 personal = true
 ```
 
+## Group workspaces
+
+For a team, an admin can turn a group into a **workspace**: the bot then keeps the group's work
+items (tasks and subtasks with status, progress, assignees and due dates), one project per thread.
+In a direct chat with the bot: `/workspace enable room:<address> name="ABC team"` (`/whoami` in the
+group shows the address). In the group, mention the bot to add or change items and send `/board`
+for the summary and the **Workspace app**. `/workspace pause|resume|off|set …` and `/workspaces`
+manage them; `okbot workspace list|show|pause|resume|off|set` does the same in the terminal. See
+[design-workspaces.md](design-workspaces.md).
+
 ## Settings
 
 ```toml

@@ -1,0 +1,31 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="../../sdk/ui.css">
+<link rel="stylesheet" href="app.css">
+<script src="../../sdk/v1.js"></script>
+<script src="app.js" defer></script>
+</head>
+<body>
+<header>
+  <h1 id="title">Workspace</h1>
+  <p id="where"></p>
+</header>
+<nav id="tabs" class="tabs"></nav>
+<form id="filters">
+  <input id="q" type="search" autocomplete="off">
+  <select id="project"></select>
+  <select id="who"></select>
+</form>
+<form id="add">
+  <input id="new-title" class="grow" maxlength="200" autocomplete="off" required>
+  <select id="new-who"></select>
+  <input id="new-due" type="date">
+  <button id="add-button" type="submit"></button>
+</form>
+<p id="message" class="message" role="status"></p>
+<main id="main"></main>
+</body>
+</html>
