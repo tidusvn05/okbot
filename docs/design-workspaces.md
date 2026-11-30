@@ -1,6 +1,6 @@
 # Design — group workspaces: tasks, status, meetings and docs for a team chat
 
-Status: Proposed (2026-11-30). Decision record: [ADR 0022](adr/0022-group-workspaces.md). Builds on
+Status: Accepted (2026-11-30); W1 implemented, see §17. Decision record: [ADR 0022](adr/0022-group-workspaces.md). Builds on
 tasks and reminders ([`assistant.md`](assistant.md)), apps (ADR 0019,
 [`design-apps.md`](design-apps.md)), views and buttons (ADR 0017) and artifacts (ADR 0021,
 [`design-artifacts.md`](design-artifacts.md)).
@@ -542,3 +542,28 @@ the board.
 4. **Where messages go**: the rule of §7.1 holds. What concerns several people goes to the group
    (team summary, meeting reminders, escalations, digests); what concerns one person goes to their
    direct chat (nudges, morning list). The team summary is on by default.
+
+## 17. Implementation notes (W1, 2026-11-30)
+
+What the code does where it differs from the sections above:
+
+- **The workspace record is a file**, `kb/workspaces/rooms/<channel>/<room>/workspace.json` (left
+  out of the index), next to the items, instead of a SQLite row. One port (`WorkspaceStore`) keeps
+  both, every change is a commit in the bundle, and the record is small. The W2 capture queue is
+  operational data and goes to SQLite.
+- **Enabling is chat-only.** `okbot workspace` lists, shows, pauses, resumes, turns off and sets;
+  turning one on posts the notice in the group, so it stays `/workspace enable` in a direct chat.
+  In the group, `/workspace enable` only points there; the confirm button of §3.1 is not built.
+- **Discord threads.** A Discord thread is a room of its own, so `Channel::thread_parent` (new,
+  default `None`) asks Discord once for the parent channel and the thread's name; the thread then
+  becomes a project. Platforms that put the thread in the conversation key need no lookup.
+- **Members** are learned from who writes in the group (account and display name); assignees are
+  names. Personal-bot admission (§3.3) is not built: a personal bot still answers only its owner.
+- **`always` mode** is refused until W2. `apply`, `trial_until` (7 days) and the admin's choice
+  ending the trial are stored and shown already.
+- **Agent tools**: `work_list`, `work_get`, `work_create`, `work_update` on the `bot` server,
+  listed only in an active workspace; read-only runs get the first two. There is no delete tool:
+  the agent sets `dropped`; the app deletes (author or workspace admin).
+- **App**: the built-in `workspace` app (board, list, item) with `workspace.get` and
+  `work.list|get|create|update|delete`; it serves the workspace of the conversation the ticket was
+  minted in, and a paused or turned-off workspace is read-only.

@@ -283,6 +283,7 @@ pub(crate) async fn answer(shared: &Shared, batch: &[Tracked], cancel: &Cancella
     .await;
 }
 
+#[allow(clippy::too_many_lines, reason = "the steps of one turn, in order")]
 async fn answer_batch(
     shared: &Shared,
     batch: &[Tracked],
@@ -319,6 +320,7 @@ async fn answer_batch(
     let history = history_for(shared, event, restricted).await;
     let peer_note = crate::team::prompt_note(shared, event).await;
     let apps_note = crate::apps::prompt_note(shared, event, mcp.views.is_some()).await;
+    let workspace_note = crate::workspace::note(shared, event, restricted).await;
     let now = shared.clock.now();
     let new_count = batch.len().min(history.len());
     let input = PromptInput {
@@ -338,6 +340,7 @@ async fn answer_batch(
         peer: peer_note.as_deref(),
         interactive: mcp.views.is_some(),
         apps: apps_note.as_deref(),
+        workspace: workspace_note.as_deref(),
     };
     let prompt = context::build(&input);
     // An automation turn starts afresh and leaves no session behind, so its data never reaches

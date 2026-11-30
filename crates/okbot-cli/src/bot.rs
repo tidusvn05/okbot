@@ -298,7 +298,8 @@ pub(crate) fn with_knowledge(
     let builder = builder
         .knowledge(knowledge.clone() as Arc<dyn KnowledgeProvider>)
         .memory(knowledge.clone() as Arc<dyn okbot_core::MemoryStore>)
-        .tasks(knowledge.clone() as Arc<dyn okbot_core::TaskStore>);
+        .tasks(knowledge.clone() as Arc<dyn okbot_core::TaskStore>)
+        .workspaces(knowledge.clone() as Arc<dyn okbot_core::WorkspaceStore>);
     if knowledge.artifacts_enabled() {
         builder.artifacts(knowledge as Arc<dyn okbot_core::ArtifactStore>)
     } else {

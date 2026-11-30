@@ -1,6 +1,6 @@
 # 0022 — Group workspaces: tracked tasks, meetings and docs for a team chat
 
-Status: Proposed (2026-11-30)
+Status: Accepted (2026-11-30)
 
 ## Context
 Teams agree on work in group chats, with a thread per project, and nobody keeps the list. okbot
@@ -11,10 +11,10 @@ message of a group with the main agent would be slow and expensive. Full design:
 
 ## Decision
 - **A workspace is one group** with tracking turned on; its threads are projects. Its state
-  (`active`, `paused`, `off`), mode and settings are operational data in SQLite. An admin changes
-  them from a direct chat (`/workspace enable <group id>`) or by confirming there; never from a
-  group message alone.
-- **Work lives in files** under `kb/workspaces/<channel>/<room>/` (items, meetings, decisions,
+  (`active`, `paused`, `off`), mode and settings are a record file (`workspace.json`) next to its
+  items. An admin changes them from a direct chat (`/workspace enable <room address>`); never
+  from a group message alone.
+- **Work lives in files** under `kb/workspaces/rooms/<channel>/<room>/` (items, meetings, decisions,
   notes); specs, agendas and minutes are room artifacts (ADR 0021). `okbot-core` gains a
   `WorkspaceStore` port implemented by `okbot-knowledge`. Visibility is the workspace's `Scope`.
 - **Two modes.** `mention` answers asks with workspace tools. `always` captures every message into

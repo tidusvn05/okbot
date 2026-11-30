@@ -187,6 +187,13 @@ pub trait Channel: Send + Sync {
         Err(ChannelError::Unsupported("open_direct"))
     }
 
+    /// What the platform says about a room the bot is in: on platforms where a thread is a room
+    /// of its own (Discord), the room it was started from and its name. Workspaces (ADR 0022)
+    /// use it to find the group a thread belongs to. `None` when unknown or not a thread.
+    async fn thread_parent(&self, _conversation: &ConversationKey) -> Option<ThreadParent> {
+        None
+    }
+
     /// Lists the bot's commands in the platform's command menu. Called once, before
     /// [`Channel::run`], and only when the bot has commands of its own. Commands always arrive as
     /// text messages starting with `/name`: platforms whose menu sends something else (Discord's
@@ -199,4 +206,13 @@ pub trait Channel: Send + Sync {
     fn webhook(&self) -> Option<Arc<dyn WebhookHandler>> {
         None
     }
+}
+
+/// The room a thread was started from ([`Channel::thread_parent`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ThreadParent {
+    /// The parent room's id.
+    pub room: String,
+    /// The thread's name.
+    pub name: String,
 }

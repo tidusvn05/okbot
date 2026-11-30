@@ -16,6 +16,7 @@ your own notes elsewhere.
 * [Console and other platforms](other-platforms.md) - okbot chat, test scenarios and bridge adapters.
 * [Interactive replies](interactive-replies.md) - Cards, buttons, menus and forms from the agent with reply_mode = "interactive".
 * [Apps](apps.md) - Pages behind chat summaries (tasks and more), opened signed in as the person who pressed the button.
+* [Group workspaces](workspaces.md) - A team group's tasks, subtasks, status and due dates, one project per thread, /board and the Workspace app.
 * [Agent CLIs](agents.md) - Claude Code, Codex and others, fallbacks, models and costs.
 * [Permissions](permissions.md) - Who the bot answers, roles, rooms, tool rules, approvals, audit and limits.
 * [Knowledge base](knowledge-base.md) - Documents, persona, private knowledge and knowledge packs.

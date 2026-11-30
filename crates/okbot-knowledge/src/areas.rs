@@ -35,6 +35,15 @@ pub(crate) const ARTIFACTS: Area = Area {
     term_key: "\n  artifact:",
 };
 
+/// `workspaces/` (ADR 0022).
+pub(crate) const WORKSPACES: Area = Area {
+    path: "workspaces",
+    link: "* [workspaces](/workspaces/index.md) - Work items of the groups the bot tracks.",
+    term: "  task:\n    synonyms: [việc cần làm, nhắc nhở, to-do, reminder]\n    facet: topic\n    \
+           description: To-dos, reminders and routines.\n",
+    term_key: "\n  task:",
+};
+
 /// `notes/`.
 pub(crate) const NOTES: Area = Area {
     path: "notes",
