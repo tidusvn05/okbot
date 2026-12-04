@@ -556,9 +556,15 @@ fn next_steps(bot: &str, host: &str, out: &Path, proxy: Proxy, tls: bool) -> Str
             );
         }
     }
+    let restart = match crate::service::other_program(bot) {
+        // Its service runs another okbot (a bundle of its own): restart with that one, so the
+        // service keeps it.
+        Some(program) => format!("{} restart {bot}", program.display()),
+        None => format!("okbot restart {bot}"),
+    };
     let _ = writeln!(
         s,
-        "  3. okbot restart {bot}      # the bot reads [http] at start\n  \
+        "  3. {restart}      # the bot reads [http] at start\n  \
          4. okbot http check --bot {bot}"
     );
     s

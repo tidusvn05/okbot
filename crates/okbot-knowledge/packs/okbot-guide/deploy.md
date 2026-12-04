@@ -54,7 +54,8 @@ okbot http check --bot shop       # after DNS, the proxy and a restart
 that forwards only those paths and answers 404 to the rest: `proxy.caddy`, or `proxy.nginx.conf`
 with `--proxy nginx`. `--tls-cert` and `--tls-key` name a certificate, such as a Cloudflare origin
 certificate. It never runs sudo: it prints the commands that install the file and reload the
-proxy, then `okbot restart` and `okbot http check`.
+proxy, then the restart (with the okbot its service runs, when that is another one) and
+`okbot http check`.
 
 `check` asks for each public path through the public URL and on the local port; the answers must
 match. It also fails when `/healthz`, `/metrics`, `/interact` or `/notify` answer from outside.

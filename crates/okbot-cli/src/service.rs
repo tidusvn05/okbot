@@ -83,6 +83,21 @@ fn unit_dir() -> anyhow::Result<PathBuf> {
 }
 
 /// The unit name for a bot.
+/// The okbot executable the bot's installed service runs, when it is not this one: restarting
+/// with this okbot would switch the service to it (`install` writes the current executable).
+pub(crate) fn other_program(bot: &str) -> Option<PathBuf> {
+    let text = std::fs::read_to_string(unit_dir().ok()?.join(unit_name(bot))).ok()?;
+    let program = text
+        .lines()
+        .find_map(|l| l.strip_prefix("ExecStart="))?
+        .strip_suffix(" run")?;
+    let program = PathBuf::from(program);
+    let current = std::env::current_exe().ok()?;
+    let current = std::fs::canonicalize(&current).unwrap_or(current);
+    (std::fs::canonicalize(&program).unwrap_or_else(|_| program.clone()) != current)
+        .then_some(program)
+}
+
 pub(crate) fn unit_name(bot: &str) -> String {
     let safe: String = bot
         .chars()
