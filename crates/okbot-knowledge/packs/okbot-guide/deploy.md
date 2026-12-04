@@ -5,7 +5,7 @@ description: Running bots as services, several bots on one machine, webhooks beh
 tags: [onboarding]
 lang: en
 status: stable
-updated: 2026-11-15
+updated: 2026-12-04
 aliases: [triển khai, deploy, vps, server, systemd, docker, reverse proxy, caddy, nginx, cloudflare tunnel, nhiều bot, backup, nâng cấp]
 generated: {by: okbot-guide-pack, at: "2026-10-23"}
 ---
@@ -40,18 +40,28 @@ Each bot is its own directory and process, with its own tokens, knowledge and hi
 
 ## Webhooks and public URLs
 
-Webhook delivery (Zalo, Telegram, Google Chat HTTP) and `/connect` for people on other machines
-need a public HTTPS URL that reaches `[http] listen`. With Caddy:
+Apps, webhook delivery (Zalo, Telegram, Google Chat HTTP), teams and `/connect` for people on other
+machines need a public HTTPS URL that reaches `[http] listen`. `okbot http` sets it up step by step:
 
-```
-bot.example.com {
-    reverse_proxy /zalo/shop 127.0.0.1:8787
-    reverse_proxy /oauth/* 127.0.0.1:8787
-}
+```sh
+okbot http routes --bot shop      # the paths this bot's features need, and those that stay local
+okbot http setup --bot shop --url https://bot.example.com
+okbot http check --bot shop       # after DNS, the proxy and a restart
 ```
 
-Or use a Cloudflare Tunnel when the machine has no public IP. Expose only the paths the platforms
-need; keep `/notify` and `/automation` on loopback when the callers are local.
+`setup` picks a free port on 127.0.0.1 (one no other bot here uses), writes `[http] listen` and
+`public_url` (it asks first; `--yes` does not), and writes a proxy file into the bot's directory
+that forwards only those paths and answers 404 to the rest: `proxy.caddy`, or `proxy.nginx.conf`
+with `--proxy nginx`. `--tls-cert` and `--tls-key` name a certificate, such as a Cloudflare origin
+certificate. It never runs sudo: it prints the commands that install the file and reload the
+proxy, then `okbot restart` and `okbot http check`.
+
+`check` asks for each public path through the public URL and on the local port; the answers must
+match. It also fails when `/healthz`, `/metrics`, `/interact` or `/notify` answer from outside.
+Run `setup` again after turning on a feature that needs another path (a webhook, OAuth, a team).
+
+Use a Cloudflare Tunnel when the machine has no public IP. Keep `/notify` and `/automation` on
+loopback when the callers are local.
 
 ## Monitoring
 

@@ -12,6 +12,7 @@ mod commands;
 mod doctor;
 mod exit;
 mod history;
+mod http;
 mod init;
 mod kb;
 mod logging;
@@ -120,6 +121,10 @@ enum Command {
     /// accounts from the terminal.
     #[command(subcommand)]
     Mcp(mcp::McpCommand),
+    /// The public URL: which paths to forward, `[http]` settings, a reverse-proxy file and a
+    /// check through the public address.
+    #[command(subcommand)]
+    Http(http::HttpCommand),
     /// Apps (ADR 0019): the bot's web pages behind chat summaries, and who is signed in.
     #[command(subcommand, alias = "apps")]
     App(app::AppCommand),
@@ -200,6 +205,7 @@ async fn main() -> ExitCode {
         Command::Task(command) => command.json(),
         Command::Artifact(command) => command.json(),
         Command::Workspace(command) => command.json(),
+        Command::Http(command) => command.json(),
         Command::People(command) => command.json(),
         _ => false,
     };
@@ -235,6 +241,7 @@ async fn main() -> ExitCode {
         Command::Mcp(command) => mcp::run(command).await,
         Command::Automation(command) => automation::run(command).await,
         Command::App(command) => app::run(command).await,
+        Command::Http(command) => http::run(command).await,
         Command::Peer(command) => team::peer(command).await,
         Command::Team(command) => team::team(command),
         Command::Start(args) => service::run(service::Action::Start, &args),

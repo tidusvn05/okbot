@@ -142,6 +142,33 @@ impl ConfigEditor {
         self.doc.get("http").and_then(|h| h.get("listen")).is_some()
     }
 
+    /// Sets `[http] listen` and `public_url`, keeping the comments after values that already
+    /// exist. A new `[http]` goes at the very end of the file, after any closing comment (a
+    /// block that a script manages ends with one).
+    pub fn set_http(&mut self, listen: &str, public_url: &str) -> Result<(), ConfigError> {
+        let Some(http) = self.doc.get_mut("http").and_then(Item::as_table_like_mut) else {
+            let quote = |v: &str| toml_edit::Value::from(v).to_string();
+            return self.append(&format!(
+                "\n[http]\nlisten = {}\npublic_url = {}\n",
+                quote(listen).trim(),
+                quote(public_url).trim()
+            ));
+        };
+        for (key, value) in [("listen", listen), ("public_url", public_url)] {
+            match http.get_mut(key).and_then(Item::as_value_mut) {
+                Some(existing) => {
+                    let decor = existing.decor().clone();
+                    *existing = toml_edit::Value::from(value);
+                    *existing.decor_mut() = decor;
+                }
+                None => {
+                    http.insert(key, toml_edit::value(value));
+                }
+            }
+        }
+        Ok(())
+    }
+
     /// Removes `[channels.<kind>.<instance>]` (and `[channels.<kind>]` when it becomes empty).
     /// Returns whether it existed.
     pub fn remove_channel(&mut self, kind: &str, instance: &str) -> bool {
@@ -327,6 +354,38 @@ mod tests {
                 .unwrap()
                 .contains("discord")
         );
+    }
+
+    #[test]
+    fn sets_http_keeping_comments() {
+        let dir = bot();
+        let mut e = ConfigEditor::open(dir.path()).unwrap();
+        e.append("# <<< managed block\n").unwrap();
+        e.set_http("127.0.0.1:8792", "https://bot.example.com")
+            .unwrap();
+        let config = e.save().unwrap();
+        assert_eq!(config.http.listen.as_deref(), Some("127.0.0.1:8792"));
+        assert_eq!(
+            config.http.public_url.as_deref(),
+            Some("https://bot.example.com")
+        );
+
+        let file = dir.path().join(CONFIG_FILE);
+        let text = std::fs::read_to_string(&file).unwrap().replace(
+            "listen = \"127.0.0.1:8792\"",
+            "listen = \"127.0.0.1:8792\" # port",
+        );
+        std::fs::write(&file, text).unwrap();
+        let mut e = ConfigEditor::open(dir.path()).unwrap();
+        e.set_http("127.0.0.1:8793", "https://other.example.com")
+            .unwrap();
+        let config = e.save().unwrap();
+        assert_eq!(config.http.listen.as_deref(), Some("127.0.0.1:8793"));
+        let text = std::fs::read_to_string(&file).unwrap();
+        assert!(text.contains("\"127.0.0.1:8793\" # port") && text.contains("# keep me"));
+        assert_eq!(text.matches("[http]").count(), 1);
+        // The new section came after the closing comment of the managed block.
+        assert!(text.find("# <<< managed block").unwrap() < text.find("[http]").unwrap());
     }
 
     #[test]

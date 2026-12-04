@@ -93,8 +93,11 @@ process, with its own token, knowledge, history and service.
 
 ## 6. Webhooks behind a reverse proxy
 
-Webhook delivery needs a public HTTPS URL that reaches the bot's `[http] listen` address. With
-Caddy:
+Webhook delivery, apps, teams and OAuth callbacks need a public HTTPS URL that reaches the bot's
+`[http] listen` address. `okbot http setup <bot> --url https://bot.example.com` writes `[http]`
+and a Caddy (or `--proxy nginx`) file that forwards only the paths the bot's features need
+(`okbot http routes` lists them), then prints the sudo commands to install it. `okbot http check`
+tests each path through the public URL. By hand, with Caddy:
 
 ```
 bot.example.com {

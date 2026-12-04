@@ -46,7 +46,8 @@ listen = "127.0.0.1:8787"
 public_url = "https://bot.example.com"   # a reverse proxy forwards it to listen
 ```
 
-Forward the whole address to `listen`, or at least `/apps/`. Without `public_url` the buttons are
+`okbot http setup --url https://bot.example.com` writes both and a reverse-proxy file that forwards
+`/apps/` (and the other paths the bot needs); `okbot http check` tests it from outside. Without `public_url` the buttons are
 not shown, and `/tasks all` still lists everything in chat. `okbot chat` opens apps on this
 machine's loopback port, so you can try them without a public address.
 

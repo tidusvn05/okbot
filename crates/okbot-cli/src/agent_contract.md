@@ -30,6 +30,17 @@ okbase knowledge bundle. One bot = one directory with `okbot.toml`, `.env` (secr
 - `okbot channel remove <platform:instance> [--purge-secrets]`.
 - Restart the bot afterwards (`okbot restart NAME`).
 
+## Public URL (apps, webhooks, teams, OAuth)
+
+- `okbot http routes [--bot NAME] --json`: the paths the bot's features need on the public URL,
+  and those that must stay local.
+- `okbot http setup [--bot NAME] --url https://HOST [--listen ADDR] [--proxy caddy|nginx]
+  [--tls-cert FILE --tls-key FILE] -y`: writes `[http] listen` (default: a free 127.0.0.1 port)
+  and `public_url`, and a proxy file in the bot directory that forwards only those paths. It never
+  runs sudo; give the user the printed install commands to run themselves.
+- After DNS, the proxy and `okbot restart NAME`: `okbot http check [--bot NAME] --json`, exit 4
+  when a path does not reach the bot or a local path answers from outside.
+
 ## Manage the agent behind an existing bot
 
 - `okbot agent detect [--bot NAME_OR_PATH] --json`: find known CLIs and check version/login without
