@@ -115,7 +115,8 @@ pub fn router(catalog: Catalog, origin: Option<String>) -> Router {
     Router::new()
         .route(
             "/apps",
-            get(|| async { axum::response::Redirect::permanent("/apps/") }),
+            // Relative, so it stays under a path prefix (`https://host/bot/apps` → `…/bot/apps/`).
+            get(|| async { axum::response::Redirect::permanent("apps/") }),
         )
         .route("/apps/", get(|| async { shell_file("index.html") }))
         .route(
@@ -206,6 +207,10 @@ mod tests {
         let router = router(Catalog::new(None), Some("https://bot.example.com".into()));
         let shell = get(&router, "/apps/").await;
         assert_eq!(shell.status(), 200);
+        assert_eq!(
+            get(&router, "/apps").await.headers()[header::LOCATION],
+            "apps/"
+        );
         assert_eq!(shell.headers()[header::X_FRAME_OPTIONS], "DENY");
         assert_eq!(shell.headers()[header::CONTENT_SECURITY_POLICY], SHELL_CSP);
         let frame = get(&router, "/apps/frame/tasks/index.html").await;

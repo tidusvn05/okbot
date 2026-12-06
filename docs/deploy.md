@@ -94,10 +94,13 @@ process, with its own token, knowledge, history and service.
 ## 6. Webhooks behind a reverse proxy
 
 Webhook delivery, apps, teams and OAuth callbacks need a public HTTPS URL that reaches the bot's
-`[http] listen` address. `okbot http setup <bot> --url https://bot.example.com` writes `[http]`
-and a Caddy (or `--proxy nginx`) file that forwards only the paths the bot's features need
+`[http] listen` address. `okbot http setup --bot <bot> --url https://bot.example.com` writes
+`[http]` and a Caddy (or `--proxy nginx`) file that forwards only the paths the bot's features need
 (`okbot http routes` lists them), then prints the sudo commands to install it. `okbot http check`
-tests each path through the public URL. By hand, with Caddy:
+tests each path through the public URL. Several bots can share one host, each under a path
+(`--url https://bots.example.com/shop`): the proxy removes the path, each bot gets its own part of
+the site and the host's site includes them all (`okbot-guide` pack, `deploy.md`). By hand, with
+Caddy:
 
 ```
 bot.example.com {

@@ -34,9 +34,10 @@ okbase knowledge bundle. One bot = one directory with `okbot.toml`, `.env` (secr
 
 - `okbot http routes [--bot NAME] --json`: the paths the bot's features need on the public URL,
   and those that must stay local.
-- `okbot http setup [--bot NAME] --url https://HOST [--listen ADDR] [--proxy caddy|nginx]
+- `okbot http setup [--bot NAME] --url https://HOST[/PATH] [--listen ADDR] [--proxy caddy|nginx]
   [--tls-cert FILE --tls-key FILE] -y`: writes `[http] listen` (default: a free 127.0.0.1 port)
-  and `public_url`, and a proxy file in the bot directory that forwards only those paths. It never
+  and `public_url`, and a proxy file in the bot directory that forwards only those paths. Bots
+  sharing a host each take a path (`https://bots.example.com/shop`); the proxy removes it. It never
   runs sudo; give the user the printed install commands to run themselves.
 - After DNS, the proxy and `okbot restart NAME`: `okbot http check [--bot NAME] --json`, exit 4
   when a path does not reach the bot or a local path answers from outside.

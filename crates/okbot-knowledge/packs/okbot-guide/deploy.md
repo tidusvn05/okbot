@@ -5,7 +5,7 @@ description: Running bots as services, several bots on one machine, webhooks beh
 tags: [onboarding]
 lang: en
 status: stable
-updated: 2026-12-04
+updated: 2026-12-06
 aliases: [triển khai, deploy, vps, server, systemd, docker, reverse proxy, caddy, nginx, cloudflare tunnel, nhiều bot, backup, nâng cấp]
 generated: {by: okbot-guide-pack, at: "2026-10-23"}
 ---
@@ -56,6 +56,23 @@ with `--proxy nginx`. `--tls-cert` and `--tls-key` name a certificate, such as a
 certificate. It never runs sudo: it prints the commands that install the file and reload the
 proxy, then the restart (with the okbot its service runs, when that is another one) and
 `okbot http check`.
+
+Several bots on one machine can share one host name, each under its own path:
+
+```sh
+okbot http setup --bot shop --url https://bots.example.com/shop
+okbot http setup --bot cafe --url https://bots.example.com/cafe
+```
+
+`public_url` then holds the path, and the proxy removes it before the bot sees the request: links,
+cookies and OAuth callbacks follow it, while webhook channels keep their own full `public_url`
+(`https://bots.example.com/shop/zalo/main`). Each bot gets its own part of the site
+(`/etc/caddy/okbot/<host>/<bot>.caddy`, or `/etc/nginx/okbot/<host>/<bot>.conf`); the site of the
+host, written once as `proxy-site.caddy`, includes them all. When the host already has a site (the
+host of another web application), put the printed `import` (or `include`) line into that site
+instead. `setup` refuses a URL that another bot here already uses, or the whole host while another
+bot uses a path of it. Bots on one host share a browser origin; their apps still run in sandboxed
+frames.
 
 `check` asks for each public path through the public URL and on the local port; the answers must
 match. It also fails when `/healthz`, `/metrics`, `/interact` or `/notify` answer from outside.

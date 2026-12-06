@@ -58,7 +58,8 @@ pub(crate) enum Proxy {
 /// `okbot http setup`.
 #[derive(Debug, clap::Args)]
 pub(crate) struct SetupArgs {
-    /// The public HTTPS address (`https://bot.example.com`); default: the current public_url.
+    /// The public HTTPS address (`https://bot.example.com`, or `https://bots.example.com/shop`
+    /// for bots that share a host); default: the current public_url.
     #[arg(long)]
     url: Option<String>,
     /// Local address to listen on (`127.0.0.1:8792`); default: the current one, or a free port
@@ -270,43 +271,91 @@ fn routes(config: &Config, json: bool) {
     }
 }
 
-/// Checks a public URL the way `[http] public_url` must be written.
-fn check_url(url: &str) -> anyhow::Result<String> {
+/// A public URL split the way the proxy needs it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct PublicUrl {
+    /// `https://bots.example.com/shop`, without a trailing `/`: `[http] public_url`.
+    url: String,
+    /// `bots.example.com` (with `:port` when it has one).
+    host: String,
+    /// `/shop` when several bots share the host, else empty. The proxy removes it.
+    prefix: String,
+}
+
+impl PublicUrl {
+    /// The host name without a port: for file names and nginx `server_name`.
+    fn server(&self) -> &str {
+        self.host.split(':').next().unwrap_or(&self.host)
+    }
+}
+
+/// Checks a public URL the way `[http] public_url` must be written: https, a host and an
+/// optional path of plain segments (`/shop`) that the proxy removes before the bot sees it.
+fn parse_url(url: &str) -> anyhow::Result<PublicUrl> {
     let parsed = reqwest::Url::parse(url).with_context(|| format!("`{url}` is not a URL"))?;
     if parsed.scheme() != "https" {
         bail!("the public URL must start with https://");
     }
-    let Some(host) = parsed.host_str() else {
+    let Some(name) = parsed.host_str() else {
         bail!("`{url}` has no host name");
     };
-    if parsed.path() != "/" || parsed.query().is_some() {
+    if parsed.query().is_some() || parsed.fragment().is_some() || !parsed.username().is_empty() {
+        bail!("the public URL is `https://host` or `https://host/path`, nothing more");
+    }
+    let host = match parsed.port() {
+        Some(port) => format!("{name}:{port}"),
+        None => name.to_string(),
+    };
+    let path = parsed.path().trim_end_matches('/');
+    let plain = |segment: &str| {
+        !segment.is_empty()
+            && segment
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.' | '~'))
+            && segment != "."
+            && segment != ".."
+    };
+    if !path.is_empty() && !path[1..].split('/').all(plain) {
         bail!(
-            "the public URL is only scheme and host (`https://{host}`): okbot's paths start at /"
+            "the path of the public URL may hold only letters, digits and `-_.~` between \
+             slashes, like https://{host}/shop"
         );
     }
-    Ok(url.trim_end_matches('/').to_string())
+    Ok(PublicUrl {
+        url: format!("https://{host}{path}"),
+        host,
+        prefix: path.to_string(),
+    })
 }
 
-fn host_of(url: &str) -> String {
-    reqwest::Url::parse(url)
-        .ok()
-        .and_then(|u| {
-            let host = u.host_str()?.to_string();
-            Some(match u.port() {
-                Some(port) => format!("{host}:{port}"),
-                None => host,
-            })
-        })
+/// Another bot here that already uses this public URL, or the whole host while this bot wants
+/// a path of it (or the other way round).
+fn clash(this: &Path, url: &PublicUrl) -> Option<(String, String)> {
+    other_bots(this).into_iter().find_map(|(name, config)| {
+        let theirs = parse_url(&config.http.public_url?).ok()?;
+        let same = theirs.host == url.host
+            && (theirs.prefix == url.prefix || theirs.prefix.is_empty() || url.prefix.is_empty());
+        same.then_some((name, theirs.url))
+    })
+}
+
+/// The other registered bots whose configuration loads.
+fn other_bots(this: &Path) -> Vec<(String, Config)> {
+    let canonical = |dir: &Path| std::fs::canonicalize(dir).unwrap_or_else(|_| dir.to_path_buf());
+    let this = canonical(this);
+    crate::registry::all()
         .unwrap_or_default()
+        .into_iter()
+        .filter(|(_, dir)| canonical(dir) != this)
+        .filter_map(|(name, dir)| Some((name, Config::load(&dir).ok()?)))
+        .collect()
 }
 
 /// Ports the other bots on this machine listen on (stopped ones too).
 fn taken_ports(this: &Path) -> Vec<u16> {
-    crate::registry::all()
-        .unwrap_or_default()
+    other_bots(this)
         .into_iter()
-        .filter(|(_, dir)| dir != this)
-        .filter_map(|(_, dir)| Config::load(&dir).ok()?.http.listen)
+        .filter_map(|(_, config)| config.http.listen)
         .filter_map(|listen| listen.parse::<SocketAddr>().ok().map(|a| a.port()))
         .collect()
 }
@@ -325,16 +374,23 @@ fn setup(args: &SetupArgs) -> anyhow::Result<()> {
     let config = load(&dir)?;
     let name = crate::registry::name_of(&dir);
     let url = match args.url.as_deref().or(config.http.public_url.as_deref()) {
-        Some(url) => check_url(url)?,
+        Some(url) => parse_url(url)?,
         None => {
             return Err(CliError::needs(
                 "--url",
-                "give the public HTTPS address with --url https://<host> (its DNS name must \
-                 point at this machine or its tunnel)",
+                "give the public HTTPS address with --url https://<host>, or https://<host>/<path> \
+                 when bots share the host (its DNS name must point at this machine or its tunnel)",
             )
             .into());
         }
     };
+    if let Some((other, theirs)) = clash(&dir, &url) {
+        bail!(
+            "bot {other} already uses {theirs}: give each bot sharing {host} its own path, like \
+             --url https://{host}/{name}",
+            host = url.host
+        );
+    }
     let listen = match (&args.listen, &config.http.listen) {
         (Some(listen), _) | (None, Some(listen)) => listen.clone(),
         (None, None) => free_listen(&taken_ports(&dir))?,
@@ -351,10 +407,11 @@ fn setup(args: &SetupArgs) -> anyhow::Result<()> {
     let upstream = upstream_of(addr);
 
     let changed = config.http.listen.as_deref() != Some(listen.as_str())
-        || config.http.public_url.as_deref() != Some(url.as_str());
+        || config.http.public_url.as_deref() != Some(url.url.as_str());
     let config = if changed {
         println!(
-            "okbot.toml of {name}:\n  [http]\n  listen = \"{listen}\"\n  public_url = \"{url}\""
+            "okbot.toml of {name}:\n  [http]\n  listen = \"{listen}\"\n  public_url = \"{}\"",
+            url.url
         );
         if !args.yes {
             if !std::io::stdin().is_terminal() {
@@ -372,12 +429,15 @@ fn setup(args: &SetupArgs) -> anyhow::Result<()> {
             }
         }
         let mut editor = ConfigEditor::open(&dir)?;
-        editor.set_http(&listen, &url)?;
+        editor.set_http(&listen, &url.url)?;
         let config = editor.save()?;
         println!("  [ok] okbot.toml updated");
         config
     } else {
-        println!("  [ok] okbot.toml already has listen {listen} and public_url {url}");
+        println!(
+            "  [ok] okbot.toml already has listen {listen} and public_url {}",
+            url.url
+        );
         config
     };
 
@@ -389,32 +449,62 @@ fn setup(args: &SetupArgs) -> anyhow::Result<()> {
         );
         return Ok(());
     }
+    write_proxy(args, &dir, &name, &url, &upstream, &config, &public)
+}
+
+/// Writes the proxy file(s) for `public` and prints how to install them.
+fn write_proxy(
+    args: &SetupArgs,
+    dir: &Path,
+    name: &str,
+    url: &PublicUrl,
+    upstream: &str,
+    config: &Config,
+    public: &[Route],
+) -> anyhow::Result<()> {
     let tls = args.tls_cert.as_deref().zip(args.tls_key.as_deref());
-    let host = host_of(&url);
-    let (text, default_name) = match args.proxy {
-        Proxy::Caddy => (caddy(&name, &host, &upstream, tls, &public), "proxy.caddy"),
-        Proxy::Nginx => (
-            nginx(&name, &host, &upstream, tls, &public),
-            "proxy.nginx.conf",
-        ),
-    };
-    let out = args.out.clone().unwrap_or_else(|| dir.join(default_name));
-    std::fs::write(&out, &text).with_context(|| format!("cannot write {}", out.display()))?;
+    let files = proxy_files(args.proxy, name, url, upstream, tls, public);
+    let out = args.out.clone().unwrap_or_else(|| dir.join(files.bot_file));
+    std::fs::write(&out, &files.bot).with_context(|| format!("cannot write {}", out.display()))?;
     println!("  [ok] {} written; it forwards:", out.display());
-    for r in &public {
-        println!("       {:<24} {}", r.shown(), r.why);
+    for r in public {
+        println!("       {}{:<24} {}", url.prefix, r.shown(), r.why);
     }
-    for (channel, configured) in channel_urls(&config) {
-        if !configured.starts_with(&url) {
+    let site_out = match &files.site {
+        Some(site) => {
+            let path = out.with_file_name(files.site_file);
+            std::fs::write(&path, site)
+                .with_context(|| format!("cannot write {}", path.display()))?;
             println!(
-                "  [!] {channel} public_url is {configured}: it should start with {url} for this \
-                 proxy"
+                "  [ok] {} written: the site for {} that bots under it share",
+                path.display(),
+                url.host
+            );
+            Some(path)
+        }
+        None => None,
+    };
+    for (channel, configured) in channel_urls(config) {
+        if !configured.starts_with(&format!("{}/", url.url)) {
+            println!(
+                "  [!] {channel} public_url is {configured}: it should start with {}/ for this \
+                 proxy",
+                url.url
             );
         }
     }
     print!(
         "{}",
-        next_steps(&name, &host, &out, args.proxy, tls.is_some())
+        next_steps(
+            name,
+            url,
+            &Installed {
+                bot: &out,
+                site: site_out.as_deref(),
+            },
+            args.proxy,
+            tls.is_some()
+        )
     );
     Ok(())
 }
@@ -447,6 +537,89 @@ fn channel_urls(config: &Config) -> Vec<(String, String)> {
 const HEADER: &str = "written by `okbot http setup`; run it again after turning on a feature \
                       that needs another public path (`okbot http routes` lists them).";
 
+/// The proxy configuration of one bot.
+struct ProxyFiles {
+    /// Without a path prefix: a whole site. With one: the part of the shared site for this bot.
+    bot: String,
+    bot_file: &'static str,
+    /// With a path prefix: the site of the host, which includes every bot's part.
+    site: Option<String>,
+    site_file: &'static str,
+}
+
+fn proxy_files(
+    proxy: Proxy,
+    bot: &str,
+    url: &PublicUrl,
+    upstream: &str,
+    tls: Option<(&str, &str)>,
+    routes: &[Route],
+) -> ProxyFiles {
+    let shared = !url.prefix.is_empty();
+    match proxy {
+        Proxy::Caddy => ProxyFiles {
+            bot: if shared {
+                caddy_part(bot, url, upstream, routes)
+            } else {
+                caddy(bot, &url.host, upstream, tls, routes)
+            },
+            bot_file: "proxy.caddy",
+            site: shared.then(|| caddy_site(url, tls)),
+            site_file: "proxy-site.caddy",
+        },
+        Proxy::Nginx => ProxyFiles {
+            bot: if shared {
+                nginx_part(bot, url, upstream, routes)
+            } else {
+                nginx(bot, &url.host, upstream, tls, routes)
+            },
+            bot_file: "proxy.nginx.conf",
+            site: shared.then(|| nginx_site(url, tls)),
+            site_file: "proxy-site.nginx.conf",
+        },
+    }
+}
+
+/// Where the shared site includes the bots' parts from.
+fn caddy_parts_dir(url: &PublicUrl) -> String {
+    format!("/etc/caddy/okbot/{}", url.server())
+}
+
+fn nginx_parts_dir(url: &PublicUrl) -> String {
+    format!("/etc/nginx/okbot/{}", url.server())
+}
+
+/// Caddy's `path` matcher arguments for the routes.
+fn caddy_paths(routes: &[Route]) -> String {
+    let mut paths = Vec::new();
+    for r in routes {
+        paths.push(r.path.clone());
+        if r.prefix {
+            paths.push(format!("{}/*", r.path));
+        }
+    }
+    paths.join(" ")
+}
+
+/// The handlers that forward `routes` and answer 404 to the rest, indented by `tabs`.
+fn caddy_forward(matcher: &str, upstream: &str, routes: &[Route], tabs: usize) -> String {
+    let t = "\t".repeat(tabs);
+    format!(
+        "{t}@{matcher} path {}\n{t}handle @{matcher} {{\n{t}\treverse_proxy {upstream}\n{t}}}\n\
+         {t}handle {{\n{t}\trespond 404\n{t}}}\n",
+        caddy_paths(routes)
+    )
+}
+
+fn caddy_headers(s: &mut String, tls: Option<(&str, &str)>) {
+    if let Some((cert, key)) = tls {
+        let _ = writeln!(s, "\ttls {cert} {key}");
+    }
+    s.push_str(
+        "\theader {\n\t\tReferrer-Policy no-referrer\n\t\tX-Robots-Tag \"noindex, nofollow\"\n\t}\n",
+    );
+}
+
 /// A Caddy site that forwards the public paths and answers 404 to everything else.
 pub(crate) fn caddy(
     bot: &str,
@@ -455,39 +628,79 @@ pub(crate) fn caddy(
     tls: Option<(&str, &str)>,
     routes: &[Route],
 ) -> String {
-    let mut paths = Vec::new();
-    for r in routes {
-        paths.push(r.path.clone());
-        if r.prefix {
-            paths.push(format!("{}/*", r.path));
-        }
-    }
     let mut s = format!("# okbot bot `{bot}`: {HEADER}\nhttps://{host} {{\n");
-    if let Some((cert, key)) = tls {
-        let _ = writeln!(s, "\ttls {cert} {key}");
-    }
+    caddy_headers(&mut s, tls);
+    s.push_str(&caddy_forward("okbot", upstream, routes, 1));
+    s.push_str("}\n");
+    s
+}
+
+/// The site of a host that several bots share, each under its own path.
+fn caddy_site(url: &PublicUrl, tls: Option<(&str, &str)>) -> String {
+    let mut s = format!(
+        "# okbot bots under https://{host}/<path>: written by `okbot http setup`. Each bot's part\n\
+         # is a file in {dir}/. If {host} already has a site, put the import line\n\
+         # into that site instead of installing this file.\nhttps://{host} {{\n",
+        host = url.host,
+        dir = caddy_parts_dir(url)
+    );
+    caddy_headers(&mut s, tls);
     let _ = write!(
         s,
-        "\theader {{\n\t\tReferrer-Policy no-referrer\n\t\tX-Robots-Tag \"noindex, nofollow\"\n\t}}\n\
-         \t@okbot path {}\n\thandle @okbot {{\n\t\treverse_proxy {upstream}\n\t}}\n\
-         \thandle {{\n\t\trespond 404\n\t}}\n}}\n",
-        paths.join(" ")
+        "\timport {}/*.caddy\n\thandle {{\n\t\trespond 404\n\t}}\n}}\n",
+        caddy_parts_dir(url)
     );
     s
 }
 
-/// An nginx server block that forwards the public paths and answers 404 to everything else.
-pub(crate) fn nginx(
-    bot: &str,
-    host: &str,
-    upstream: &str,
-    tls: Option<(&str, &str)>,
-    routes: &[Route],
-) -> String {
+/// One bot's part of a shared site: its path, without the prefix, forwarded to it.
+fn caddy_part(bot: &str, url: &PublicUrl, upstream: &str, routes: &[Route]) -> String {
+    // Named matchers belong to the whole site: one name per bot.
+    let matcher: String = format!("okbot_{bot}")
+        .chars()
+        .map(|c| if c.is_ascii_alphanumeric() { c } else { '_' })
+        .collect();
+    format!(
+        "# okbot bot `{bot}` at {}: {HEADER}\nhandle_path {}/* {{\n{}}}\n",
+        url.url,
+        url.prefix,
+        caddy_forward(&matcher, upstream, routes, 1)
+    )
+}
+
+const NGINX_FORWARD_HEADERS: &str = "        proxy_set_header Host $host;\n        \
+     proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;\n        \
+     proxy_set_header X-Forwarded-Proto $scheme;\n";
+
+/// `location` blocks for `routes` under `prefix`; with a prefix, nginx replaces it by the
+/// bot's own path.
+fn nginx_locations(prefix: &str, upstream: &str, routes: &[Route]) -> String {
+    let mut s = String::new();
+    let mut location = |kind: &str, path: String| {
+        let target = if prefix.is_empty() {
+            String::new()
+        } else {
+            path.clone()
+        };
+        let _ = writeln!(
+            s,
+            "    location {kind} {prefix}{path} {{\n        proxy_pass http://{upstream}{target};\n\
+             {NGINX_FORWARD_HEADERS}    }}"
+        );
+    };
+    for r in routes {
+        location("=", r.path.clone());
+        if r.prefix {
+            location("^~", format!("{}/", r.path));
+        }
+    }
+    s
+}
+
+fn nginx_server(host: &str, tls: Option<(&str, &str)>) -> String {
     let server_name = host.split(':').next().unwrap_or(host);
     let mut s = format!(
-        "# okbot bot `{bot}`: {HEADER}\nserver {{\n    listen 443 ssl;\n    listen [::]:443 ssl;\n    \
-         server_name {server_name};\n"
+        "server {{\n    listen 443 ssl;\n    listen [::]:443 ssl;\n    server_name {server_name};\n"
     );
     match tls {
         Some((cert, key)) => {
@@ -504,58 +717,127 @@ pub(crate) fn nginx(
         "    add_header Referrer-Policy no-referrer always;\n    \
          add_header X-Robots-Tag \"noindex, nofollow\" always;\n",
     );
-    let forward = format!(
-        "        proxy_pass http://{upstream};\n        proxy_set_header Host $host;\n        \
-         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;\n        \
-         proxy_set_header X-Forwarded-Proto $scheme;\n"
-    );
-    for r in routes {
-        let _ = writeln!(s, "    location = {} {{\n{forward}    }}", r.path);
-        if r.prefix {
-            let _ = writeln!(s, "    location ^~ {}/ {{\n{forward}    }}", r.path);
-        }
-    }
-    s.push_str("    location / {\n        return 404;\n    }\n}\n");
     s
 }
 
-fn next_steps(bot: &str, host: &str, out: &Path, proxy: Proxy, tls: bool) -> String {
+/// An nginx server block that forwards the public paths and answers 404 to everything else.
+pub(crate) fn nginx(
+    bot: &str,
+    host: &str,
+    upstream: &str,
+    tls: Option<(&str, &str)>,
+    routes: &[Route],
+) -> String {
+    format!(
+        "# okbot bot `{bot}`: {HEADER}\n{}{}    location / {{\n        return 404;\n    }}\n}}\n",
+        nginx_server(host, tls),
+        nginx_locations("", upstream, routes)
+    )
+}
+
+/// The server of a host that several bots share, each under its own path.
+fn nginx_site(url: &PublicUrl, tls: Option<(&str, &str)>) -> String {
+    format!(
+        "# okbot bots under https://{host}/<path>: written by `okbot http setup`. Each bot's part\n\
+         # is a file in {dir}/. If {host} already has a server, put the include line\n\
+         # into that server instead of installing this file.\n{server}    include {dir}/*.conf;\n    \
+         location / {{\n        return 404;\n    }}\n}}\n",
+        host = url.host,
+        dir = nginx_parts_dir(url),
+        server = nginx_server(&url.host, tls)
+    )
+}
+
+/// One bot's `location` blocks for a shared server.
+fn nginx_part(bot: &str, url: &PublicUrl, upstream: &str, routes: &[Route]) -> String {
+    format!(
+        "# okbot bot `{bot}` at {}: {HEADER}\n{}",
+        url.url,
+        nginx_locations(&url.prefix, upstream, routes)
+    )
+}
+
+/// The files `setup` wrote.
+struct Installed<'a> {
+    bot: &'a Path,
+    site: Option<&'a Path>,
+}
+
+fn install_steps(bot: &str, url: &PublicUrl, files: &Installed<'_>, proxy: Proxy) -> String {
+    let out = files.bot.display();
+    let caddyfile = "/etc/caddy/Caddyfile";
+    match (proxy, files.site) {
+        (Proxy::Caddy, None) => {
+            let site = format!("/etc/caddy/okbot-{bot}.caddy");
+            format!(
+                "     sudo cp {out} {site}\n     \
+                 grep -qxF 'import {site}' {caddyfile} || echo 'import {site}' | sudo tee -a {caddyfile}\n     \
+                 sudo caddy validate --config {caddyfile} --adapter caddyfile && sudo systemctl reload caddy\n"
+            )
+        }
+        (Proxy::Caddy, Some(shared)) => {
+            let dir = caddy_parts_dir(url);
+            let site = format!("/etc/caddy/okbot/{}.caddy", url.server());
+            format!(
+                "     sudo install -D -m 644 {out} {dir}/{bot}.caddy\n     \
+                 # once per host (other bots under {host} share it; skip both lines if {host}\n     \
+                 # already has a site: add `import {dir}/*.caddy` inside it instead):\n     \
+                 sudo test -e {site} || sudo install -m 644 {shared} {site}\n     \
+                 grep -qxF 'import {site}' {caddyfile} || echo 'import {site}' | sudo tee -a {caddyfile}\n     \
+                 sudo caddy validate --config {caddyfile} --adapter caddyfile && sudo systemctl reload caddy\n",
+                host = url.host,
+                shared = shared.display()
+            )
+        }
+        (Proxy::Nginx, None) => {
+            let site = format!("/etc/nginx/sites-available/okbot-{bot}.conf");
+            format!(
+                "     sudo cp {out} {site}\n     \
+                 sudo ln -sf {site} /etc/nginx/sites-enabled/\n     \
+                 sudo nginx -t && sudo systemctl reload nginx\n"
+            )
+        }
+        (Proxy::Nginx, Some(shared)) => {
+            let dir = nginx_parts_dir(url);
+            let site = format!("/etc/nginx/sites-available/okbot-{}.conf", url.server());
+            format!(
+                "     sudo install -D -m 644 {out} {dir}/{bot}.conf\n     \
+                 # once per host (other bots under {host} share it; skip both lines if {host}\n     \
+                 # already has a server: add `include {dir}/*.conf;` inside it instead):\n     \
+                 sudo test -e {site} || sudo install -m 644 {shared} {site}\n     \
+                 sudo ln -sf {site} /etc/nginx/sites-enabled/\n     \
+                 sudo nginx -t && sudo systemctl reload nginx\n",
+                host = url.host,
+                shared = shared.display()
+            )
+        }
+    }
+}
+
+fn next_steps(
+    bot: &str,
+    url: &PublicUrl,
+    files: &Installed<'_>,
+    proxy: Proxy,
+    tls: bool,
+) -> String {
     let mut s = String::from("\nNext steps:\n");
-    let server = host.split(':').next().unwrap_or(host);
     let _ = writeln!(
         s,
-        "  1. DNS: point {server} at this machine (behind Cloudflare: proxied, SSL mode \"Full\" \
+        "  1. DNS: point {} at this machine (behind Cloudflare: proxied, SSL mode \"Full\" \
          with an origin certificate{}).",
+        url.server(),
         if tls {
             ""
         } else {
             ", or \"Full (strict)\" once the proxy has a certificate"
         }
     );
-    match proxy {
-        Proxy::Caddy => {
-            let site = format!("/etc/caddy/okbot-{bot}.caddy");
-            let _ = writeln!(
-                s,
-                "  2. Install the site (needs sudo):\n     \
-                 sudo cp {out} {site}\n     \
-                 grep -qxF 'import {site}' /etc/caddy/Caddyfile || echo 'import {site}' | sudo tee -a /etc/caddy/Caddyfile\n     \
-                 sudo caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile && sudo systemctl reload caddy",
-                out = out.display()
-            );
-        }
-        Proxy::Nginx => {
-            let site = format!("/etc/nginx/sites-available/okbot-{bot}.conf");
-            let _ = writeln!(
-                s,
-                "  2. Install the site (needs sudo):\n     \
-                 sudo cp {out} {site}\n     \
-                 sudo ln -sf {site} /etc/nginx/sites-enabled/\n     \
-                 sudo nginx -t && sudo systemctl reload nginx",
-                out = out.display()
-            );
-        }
-    }
+    let _ = write!(
+        s,
+        "  2. Install it (needs sudo):\n{}",
+        install_steps(bot, url, files, proxy)
+    );
     let restart = match crate::service::other_program(bot) {
         // Its service runs another okbot (a bundle of its own): restart with that one, so the
         // service keeps it.
@@ -730,14 +1012,32 @@ mod tests {
     }
 
     #[test]
-    fn urls_are_scheme_and_host() {
+    fn urls_are_a_host_and_an_optional_path() {
+        let u = parse_url("https://a.example.com/").unwrap();
         assert_eq!(
-            check_url("https://a.example.com/").unwrap(),
-            "https://a.example.com"
+            u,
+            PublicUrl {
+                url: "https://a.example.com".into(),
+                host: "a.example.com".into(),
+                prefix: String::new(),
+            }
         );
-        assert!(check_url("http://a.example.com").is_err());
-        assert!(check_url("https://a.example.com/bot").is_err());
-        assert_eq!(host_of("https://a.example.com:8443"), "a.example.com:8443");
+        let u = parse_url("https://bots.example.com:8443/team/shop/").unwrap();
+        assert_eq!(u.url, "https://bots.example.com:8443/team/shop");
+        assert_eq!(
+            (u.server(), u.prefix.as_str()),
+            ("bots.example.com", "/team/shop")
+        );
+        for bad in [
+            "http://a.example.com",
+            "https://a.example.com/shop?x=1",
+            "https://a.example.com/sh op",
+            "https://a.example.com/a//b",
+            "https://a.example.com/a%2Fb",
+            "https://u@a.example.com/shop",
+        ] {
+            assert!(parse_url(bad).is_err(), "{bad}");
+        }
     }
 
     #[test]
@@ -779,5 +1079,59 @@ mod tests {
         assert!(
             n.contains("server_name bot.example.com;") && n.ends_with("return 404;\n    }\n}\n")
         );
+    }
+
+    #[test]
+    fn bots_sharing_a_host_get_a_part_each() {
+        let routes = vec![
+            Route::under("/apps", "apps"),
+            Route::exact("/zalo/shop", "zalo"),
+        ];
+        let url = parse_url("https://bots.example.com/shop").unwrap();
+        let tls = Some(("/etc/caddy/c.pem", "/etc/caddy/c.key"));
+        let files = proxy_files(Proxy::Caddy, "shop-1", &url, "127.0.0.1:8792", tls, &routes);
+        insta::assert_snapshot!(files.bot, @r#"
+        # okbot bot `shop-1` at https://bots.example.com/shop: written by `okbot http setup`; run it again after turning on a feature that needs another public path (`okbot http routes` lists them).
+        handle_path /shop/* {
+        	@okbot_shop_1 path /apps /apps/* /zalo/shop
+        	handle @okbot_shop_1 {
+        		reverse_proxy 127.0.0.1:8792
+        	}
+        	handle {
+        		respond 404
+        	}
+        }
+        "#);
+        let site = files.site.unwrap();
+        assert!(site.contains("https://bots.example.com {\n\ttls /etc/caddy/c.pem"));
+        assert!(site.contains("\timport /etc/caddy/okbot/bots.example.com/*.caddy\n"));
+        assert!(site.ends_with("\thandle {\n\t\trespond 404\n\t}\n}\n"));
+
+        let files = proxy_files(Proxy::Nginx, "shop", &url, "127.0.0.1:8792", None, &routes);
+        let part = files.bot;
+        assert!(
+            part.contains(
+                "location = /shop/apps {\n        proxy_pass http://127.0.0.1:8792/apps;"
+            )
+        );
+        assert!(part.contains(
+            "location ^~ /shop/apps/ {\n        proxy_pass http://127.0.0.1:8792/apps/;"
+        ));
+        assert!(part.contains("location = /shop/zalo/shop {"));
+        assert!(!part.contains("server {"));
+        let site = files.site.unwrap();
+        assert!(site.contains("include /etc/nginx/okbot/bots.example.com/*.conf;"));
+
+        let whole = parse_url("https://bot.example.com").unwrap();
+        let files = proxy_files(
+            Proxy::Nginx,
+            "shop",
+            &whole,
+            "127.0.0.1:8792",
+            None,
+            &routes,
+        );
+        assert!(files.site.is_none());
+        assert!(files.bot.contains("proxy_pass http://127.0.0.1:8792;"));
     }
 }
