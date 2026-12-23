@@ -648,11 +648,8 @@ impl Channel for TelegramChannel {
         sink: Arc<dyn InboundSink>,
         shutdown: CancellationToken,
     ) -> Result<(), ChannelError> {
-        if self.shared.sink.set(sink).is_err() {
-            return Err(ChannelError::Unsupported(
-                "a Telegram channel can only run once",
-            ));
-        }
+        // Started again after a failure: the runtime's sink is already here.
+        let _ = self.shared.sink.set(sink);
         let me = self.shared.api.get_me().await.map_err(channel_error)?;
         tracing::info!(channel = %self.shared.id, bot = %me.username, "Telegram bot ready");
         let _ = self.shared.me.set(Bot {

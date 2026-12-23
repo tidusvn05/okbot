@@ -436,11 +436,8 @@ impl Channel for GChatChannel {
         sink: Arc<dyn InboundSink>,
         shutdown: CancellationToken,
     ) -> Result<(), ChannelError> {
-        if self.shared.sink.set(sink).is_err() {
-            return Err(ChannelError::Unsupported(
-                "a Google Chat channel can only run once",
-            ));
-        }
+        // Started again after a failure: the runtime's sink is already here.
+        let _ = self.shared.sink.set(sink);
         // Fail early on bad credentials.
         self.api
             .tokens

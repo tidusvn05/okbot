@@ -127,7 +127,8 @@ fn channel_error(error: zalo_bot::Error) -> ChannelError {
         ChannelError::Auth(error.to_string())
     } else if error.is_rate_limited() {
         ChannelError::RateLimited { retry_after: None }
-    } else if error.is_retryable() {
+    } else if error.is_retryable() || matches!(error, zalo_bot::Error::Decode { .. }) {
+        // An answer that is not the API's is a gateway's error page (502 Bad Gateway): Zalo is down for a while.
         ChannelError::Transient(Box::new(error))
     } else {
         ChannelError::Failed(Box::new(error))
@@ -235,11 +236,8 @@ impl Channel for ZaloChannel {
         sink: Arc<dyn InboundSink>,
         shutdown: CancellationToken,
     ) -> Result<(), ChannelError> {
-        if self.shared.sink.set(sink).is_err() {
-            return Err(ChannelError::Unsupported(
-                "a Zalo channel can only run once",
-            ));
-        }
+        // Started again after a failure: the runtime's sink is already here.
+        let _ = self.shared.sink.set(sink);
         match &self.delivery {
             Delivery::Polling { timeout } => self.poll(*timeout, &shutdown).await,
             Delivery::Webhook { public_url, secret } => {

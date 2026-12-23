@@ -171,7 +171,8 @@ pub trait Channel: Send + Sync + 'static {
     fn id(&self) -> &ChannelId;
     fn caps(&self) -> &ChannelCaps;
 
-    /// Connect and push events into `sink` until `shutdown`. The adapter reconnects on its own.
+    /// Connect and push events into `sink` until `shutdown`. The adapter reconnects on its own;
+    /// after a retryable error the runtime calls it again (waits of 1 s to 60 s), after any other the channel stays off.
     async fn run(self: Arc<Self>, sink: InboundSink, shutdown: CancellationToken) -> Result<()>;
 
     async fn send(&self, to: &ReplyTarget, msg: &RenderedMessage) -> Result<SentRef>;
