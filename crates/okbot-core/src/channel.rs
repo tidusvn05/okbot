@@ -114,7 +114,8 @@ pub trait Channel: Send + Sync {
     ///
     /// Polling and socket platforms loop here and reconnect on their own. Webhook platforms may
     /// only do start-up work (such as registering the webhook) and then wait for `shutdown`.
-    /// Returning an error stops this channel only.
+    /// After a retryable error ([`ChannelError::is_retryable`]) the runtime calls this again, later and later; any
+    /// other error stops this channel only.
     async fn run(
         &self,
         sink: Arc<dyn InboundSink>,

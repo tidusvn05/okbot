@@ -15,6 +15,7 @@ mod app_workspace;
 mod apps;
 mod automation;
 mod capture;
+mod channels;
 mod command;
 pub mod config;
 mod confirm;
@@ -587,23 +588,13 @@ impl Runtime {
         let mut tasks = tokio::task::JoinSet::new();
         let menu = Arc::new(mcp_command::menu(&shared.config));
         for channel in shared.channels.values() {
-            let channel = channel.clone();
             let sink: Arc<dyn InboundSink> = sink.clone();
-            let stop = channel_stop.clone();
-            let menu = menu.clone();
-            tasks.spawn(async move {
-                let id = channel.id().clone();
-                if !menu.is_empty()
-                    && let Err(error) = channel.set_commands(&menu).await
-                {
-                    tracing::warn!(channel = %id, %error, "cannot list the commands in the menu");
-                }
-                tracing::info!(channel = %id, "channel starting");
-                match channel.run(sink, stop).await {
-                    Ok(()) => tracing::info!(channel = %id, "channel stopped"),
-                    Err(error) => tracing::error!(channel = %id, %error, "channel failed"),
-                }
-            });
+            tasks.spawn(channels::run(
+                channel.clone(),
+                menu.clone(),
+                sink,
+                channel_stop.clone(),
+            ));
         }
         let _ = shared.sink.set(Arc::downgrade(&sink));
         if shared.peers.is_some() {

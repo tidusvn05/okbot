@@ -760,7 +760,11 @@ impl Channel for DiscordChannel {
                 () = shutdown.cancelled() => return Ok(()),
                 item = shard.next_event(events) => item,
             };
-            let Some(item) = item else { return Ok(()) };
+            let Some(item) = item else {
+                return Err(ChannelError::Failed(
+                    "Discord closed the connection for good: check the bot's token and its privileged intents".into(),
+                ));
+            };
             match item {
                 Ok(Event::MessageCreate(message)) => {
                     if let Some(event) = to_inbound(&self.id, &message.message, me, &roles)
