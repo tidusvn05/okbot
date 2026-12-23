@@ -131,7 +131,7 @@ version = "0.2.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ae154cb7eea57f6844f090210f08b3609daf6bceea680daab472c54eb8a9bf56"
 dependencies = [
- "cfb",
+ "cfb 0.14.0",
  "csv",
  "encoding_rs",
  "flate2",
@@ -425,12 +425,13 @@ checksum = "fc652a48c352aef3ea3aed32080501cf3ef6ed5da78602a020c991775b0aff04"
 
 [[package]]
 name = "calamine"
-version = "0.38.0"
+version = "0.40.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f431b67cba6122a1f7d26b7adafc71bbdf07026095fe811f5efc025d8748e1d8"
+checksum = "553a225397137420dc7aac65d854e91063d61a311e642b5ab1ab65e4219418cb"
 dependencies = [
  "atoi_simd",
  "byteorder",
+ "cfb 0.17.0",
  "codepage",
  "encoding_rs",
  "fast-float2",
@@ -464,6 +465,17 @@ name = "cfb"
 version = "0.14.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "a347dcabdae9c31b0825fd6a8bed285ec9c2acb89c47827126d52fa4f59cece3"
+dependencies = [
+ "fnv",
+ "uuid",
+ "web-time",
+]
+
+[[package]]
+name = "cfb"
+version = "0.17.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "e248fafff4fe4ec504973c4f6789f29f1b5d5131f2999949abba8e661275d197"
 dependencies = [
  "fnv",
  "uuid",
@@ -1002,7 +1014,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e35d6e78f4cebb90e51d543db8fe41528851d6deeef6ef21ebd4bfdc1e784776"
 dependencies = [
  "libc",
- "windows-sys 0.52.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -2215,9 +2227,9 @@ dependencies = [
 
 [[package]]
 name = "okbase"
-version = "0.2.7"
+version = "0.2.8"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ef90ac6e24e11d4fe2d7eefe0363766a4bacc2af59eb64d427176ec47e04b762"
+checksum = "e4cf2285885e2d26dfbc7222a5256e8a8cc376cc57366f96daeb514b1171eda3"
 dependencies = [
  "blake3",
  "okbase-analyze",
@@ -2240,9 +2252,9 @@ dependencies = [
 
 [[package]]
 name = "okbase-analyze"
-version = "0.2.7"
+version = "0.2.8"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "000dc33a44ce87df0299a7941609ea1336e39e2726b2a908625c05d0d5b4ab0b"
+checksum = "662f275b58ae6f9ad4643bca37c290707ace1edfd6211ff9a028e1ff2d1b3822"
 dependencies = [
  "flate2",
  "lindera",
@@ -2258,9 +2270,9 @@ dependencies = [
 
 [[package]]
 name = "okbase-convert"
-version = "0.2.7"
+version = "0.2.8"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "63d75a0297e05422f941e91f79d9cb338e669e841d93470c4028392684f5fc37"
+checksum = "31fa2ec10b4eb05944c68fd750cc380e9a1b1b8cc97a5a7f7240ae752f546092"
 dependencies = [
  "anydoc",
  "crc32fast",
@@ -2276,9 +2288,9 @@ dependencies = [
 
 [[package]]
 name = "okbase-core"
-version = "0.2.7"
+version = "0.2.8"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "0b094be3327e7ebf883f150dc68ffef022fd01a0cc0c3f5b5692c43aa4e1aeac"
+checksum = "fa30831d4f6f43a5d5ffe2a0136cb8c549e519298a77c3df110f9a4a2e490952"
 dependencies = [
  "ignore",
  "pulldown-cmark",
@@ -2292,9 +2304,9 @@ dependencies = [
 
 [[package]]
 name = "okbase-data"
-version = "0.2.7"
+version = "0.2.8"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c2a03664e04659fc46f05f37eba55dc78d4b9813108e6146b525634181991be2"
+checksum = "12f798f78beea923edc23eb1d0abed58d5b1e546191460355c193650b124a0f8"
 dependencies = [
  "blake3",
  "calamine",
@@ -2309,9 +2321,9 @@ dependencies = [
 
 [[package]]
 name = "okbase-embed"
-version = "0.2.7"
+version = "0.2.8"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "6308101dd53911410f93e4166c98eb84162d323cd52edf6de50dc566da7a1cbd"
+checksum = "6c6736e14b43868d08c53a5695b225b94e35bd9cf95aaca078e8abc75b7b95bd"
 dependencies = [
  "blake3",
  "okbase-analyze",
@@ -2323,9 +2335,9 @@ dependencies = [
 
 [[package]]
 name = "okbase-index"
-version = "0.2.7"
+version = "0.2.8"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f7dbd8613f38d5bd17bc30be35843ebb25e2f6b3024561f3e95fe5cf804e7042"
+checksum = "118912cae2f53c2dc4bb2c3c5c45032310a23e94957b36dc67c3bfaeec24658f"
 dependencies = [
  "blake3",
  "okbase-analyze",
@@ -2340,9 +2352,9 @@ dependencies = [
 
 [[package]]
 name = "okbase-lint"
-version = "0.2.7"
+version = "0.2.8"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f5d5feb93bf11d9f3c2f4a988a6c4013ea7ec156b16232056e1e50d4544ebeab"
+checksum = "1eb49b1dea273c5def402586548d3b3404cf39d66ee6b7b5fbef9a2eb578d34a"
 dependencies = [
  "okbase-analyze",
  "okbase-core",
@@ -2354,9 +2366,9 @@ dependencies = [
 
 [[package]]
 name = "okbase-mcp"
-version = "0.2.7"
+version = "0.2.8"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "3423a858de6e6f9f851ba5cf7695f549e4fe2456d48cab46cfcb47cbad4895da"
+checksum = "ddd55d44e8a8322242e47cd58028de53b5a54cb0a3a5ac5e5f58f279047998ea"
 dependencies = [
  "axum",
  "http",
@@ -2370,9 +2382,9 @@ dependencies = [
 
 [[package]]
 name = "okbase-query"
-version = "0.2.7"
+version = "0.2.8"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "2d16820740b662c07d8db00a1624a3e0b6e3c22f14c5c513c6a61bcdd7c360d5"
+checksum = "a64bc3e2942ffdacf2d941f2fd3d29df19e8126d0b6438c23d7aa00d87160a4a"
 dependencies = [
  "okbase-analyze",
  "okbase-core",
@@ -2387,9 +2399,9 @@ dependencies = [
 
 [[package]]
 name = "okbase-search"
-version = "0.2.7"
+version = "0.2.8"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "13e5bb5957f3e6878e03e05ecb5e8af0c39bd909833ae49a93f00f298743e058"
+checksum = "76636b31a5911cbcdd068d9d9bb2bff1b24c2dd69a15df08b1b918a432a75d16"
 dependencies = [
  "okbase-analyze",
  "okbase-embed",
@@ -2402,9 +2414,9 @@ dependencies = [
 
 [[package]]
 name = "okbase-standard"
-version = "0.2.7"
+version = "0.2.8"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "4d1bf0e8804ac32aacf6b129add003698708a6d47b560043dbed33da511eef56"
+checksum = "33b45482321a4c9a3d454f7d456b9ab3a1f0927f3ebececd2abb49b30170f3a1"
 dependencies = [
  "okbase-core",
  "serde",
@@ -2414,9 +2426,9 @@ dependencies = [
 
 [[package]]
 name = "okbase-tune"
-version = "0.2.7"
+version = "0.2.8"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "adc0f2617e6f24379da4622cffb4cdb3f280f243f4bc4e55d94cbd7beae32d0c"
+checksum = "15e726cc90db4573c2179507e74b3c564a5a03e8b00be845bbfe595726c4b718"
 dependencies = [
  "blake3",
  "okbase-analyze",
@@ -3432,7 +3444,7 @@ dependencies = [
  "errno",
  "libc",
  "linux-raw-sys",
- "windows-sys 0.52.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -3489,7 +3501,7 @@ dependencies = [
  "security-framework",
  "security-framework-sys",
  "webpki-root-certs",
- "windows-sys 0.52.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -4074,7 +4086,7 @@ dependencies = [
  "getrandom 0.4.3",
  "once_cell",
  "rustix",
- "windows-sys 0.52.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -4888,7 +4900,7 @@ version = "0.1.11"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c2a7b1c03c876122aa43f3020e6c3c3ee5c05081c9a00739faf7503aeba10d22"
 dependencies = [
- "windows-sys 0.52.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
