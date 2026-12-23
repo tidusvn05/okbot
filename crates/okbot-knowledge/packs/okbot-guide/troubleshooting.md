@@ -26,6 +26,7 @@ okbot audit --since 1h       # tool calls that were refused
 | Cause | Check |
 |---|---|
 | The service is not running | `okbot status shop` |
+| The platform was down or unreachable | nothing to do: okbot connects again by itself, at most a minute after it is back (log: `starting it again`) |
 | Wrong or reset token | `okbot doctor`; update `.env`, then `okbot restart` |
 | In a group without a mention | mention the bot or reply to it, or set `reply_on = ["all"]` (Telegram: privacy mode off; Discord: Message Content intent) |
 | Personal bot, account not paired | `okbot pair <bot>` and send `/pair <code>` |

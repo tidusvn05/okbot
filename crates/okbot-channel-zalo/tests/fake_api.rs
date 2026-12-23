@@ -7,6 +7,8 @@ use std::time::Duration;
 
 use axum::Json;
 use axum::extract::{Path, State};
+use axum::http::StatusCode;
+use axum::response::{Html, IntoResponse, Response};
 use axum::routing::post;
 use okbot_channel_zalo::{Delivery, ZaloChannel, ZaloConfig};
 use okbot_core::{
@@ -22,21 +24,31 @@ struct Fake {
     updates: Mutex<VecDeque<Value>>,
     calls: Mutex<Vec<(String, Value)>>,
     reject_token: Mutex<bool>,
+    /// The next `getUpdates` gets a gateway's error page.
+    bad_gateway: Mutex<bool>,
 }
 
 async fn handle(
     State(fake): State<Arc<Fake>>,
     Path((bot, method)): Path<(String, String)>,
     Json(body): Json<Value>,
-) -> Json<Value> {
+) -> Response {
+    if method == "getUpdates" && std::mem::take(&mut *fake.bad_gateway.lock().unwrap()) {
+        let page = Html("<html><h1>502 Bad Gateway</h1></html>");
+        return (StatusCode::BAD_GATEWAY, page).into_response();
+    }
+    answer(&fake, &bot, &method, body).await.into_response()
+}
+
+async fn answer(fake: &Fake, bot: &str, method: &str, body: Value) -> Json<Value> {
     if bot != format!("bot{TOKEN}") || *fake.reject_token.lock().unwrap() {
         return Json(json!({"ok": false, "error_code": 401, "description": "Unauthorized"}));
     }
     fake.calls
         .lock()
         .unwrap()
-        .push((method.clone(), body.clone()));
-    Json(match method.as_str() {
+        .push((method.to_string(), body.clone()));
+    Json(match method {
         "getMe" => {
             json!({"ok": true, "result": {"id": "1", "account_name": "bot.Shop", "account_type": "BASIC", "can_join_groups": false}})
         }
@@ -171,6 +183,38 @@ async fn rejected_token_stops_the_channel() {
         .run(Arc::new(Collect::default()), CancellationToken::new())
         .await;
     assert!(matches!(result, Err(ChannelError::Auth(_))), "{result:?}");
+}
+
+#[tokio::test]
+async fn a_gateway_error_page_is_temporary_and_the_channel_can_run_again() {
+    let (fake, base) = fake_api().await;
+    *fake.bad_gateway.lock().unwrap() = true;
+    let channel = Arc::new(ZaloChannel::new(config(
+        &base,
+        Delivery::Polling {
+            timeout: Duration::from_secs(1),
+        },
+    )));
+    let sink = Arc::new(Collect::default());
+    let stop = CancellationToken::new();
+    let error = channel.run(sink.clone(), stop.clone()).await.unwrap_err();
+    assert!(error.is_retryable(), "{error:?}");
+
+    // What the runtime does next: the same channel, started again, receives messages.
+    fake.updates.lock().unwrap().push_back(update("again"));
+    let run = tokio::spawn({
+        let (channel, sink, stop) = (channel.clone(), sink.clone(), stop.clone());
+        async move { channel.run(sink, stop).await }
+    });
+    for _ in 0..100 {
+        if !sink.0.lock().unwrap().is_empty() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    assert_eq!(sink.0.lock().unwrap()[0].text, "again");
+    stop.cancel();
+    run.await.unwrap().unwrap();
 }
 
 #[tokio::test]

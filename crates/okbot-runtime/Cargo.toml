@@ -34,6 +34,7 @@ tracing.workspace = true
 serde_json.workspace = true
 
 [dev-dependencies]
+tokio = { workspace = true, features = ["test-util"] }
 okbot-testkit.workspace = true
 futures.workspace = true
 insta.workspace = true
