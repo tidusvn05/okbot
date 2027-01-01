@@ -26,3 +26,4 @@ by a new ADR that supersedes the old one; old ADRs are kept.
 | [0019](0019-apps-and-app-sessions.md) | Apps: sandboxed web pages behind chat summaries, opened with launch tickets | Accepted |
 | [0020](0020-app-registry.md) | An app registry in a separate, signed repository | Accepted |
 | [0021](0021-artifacts.md) | Artifacts: files the agent makes, kept in the bundle, shown in a sandbox | Accepted |
+| [0022](0022-group-workspaces.md) | Group workspaces: tracked tasks, meetings and docs for a team chat | Proposed |
