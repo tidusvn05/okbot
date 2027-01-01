@@ -1,0 +1,19 @@
+/* The workspace app: tabs, the board's columns and cards, progress bars. */
+.tabs { display: flex; gap: .3rem; margin-bottom: .7rem; flex-wrap: wrap; }
+.tabs button { border-radius: 1rem; padding: .25rem .8rem; }
+.tabs button.on { background: var(--accent); border-color: var(--accent); color: #fff; }
+body.wide { max-width: 80rem; }
+.board { display: grid; grid-template-columns: repeat(5, minmax(12rem, 1fr)); gap: .6rem; overflow-x: auto; padding-bottom: .5rem; }
+.col { background: transparent; border: 1px dashed var(--line); border-radius: .7rem; padding: .4rem; min-height: 6rem; display: flex; flex-direction: column; gap: .4rem; }
+.col h2 { font-size: .8rem; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); margin: .2rem .3rem; display: flex; justify-content: space-between; }
+.col.drop { border-color: var(--accent); }
+.card { background: var(--card); border: 1px solid var(--line); border-radius: .6rem; padding: .5rem .6rem; cursor: pointer; display: grid; gap: .25rem; }
+.card:hover { border-color: var(--accent); }
+.card .t { font-size: .92rem; }
+.card .meta { font-size: .78rem; }
+.bar { height: .3rem; background: var(--line); border-radius: 1rem; overflow: hidden; }
+.bar span { display: block; height: 100%; background: var(--accent); }
+.pri-high { border-left: 3px solid var(--warn); } .pri-urgent { border-left: 3px solid #dc2626; }
+.history { list-style: none; padding: 0; margin: .4rem 0; font-size: .85rem; color: var(--muted); display: grid; gap: .2rem; }
+.sub { margin-left: 1rem; }
+@media (max-width: 36rem) { .board { grid-template-columns: repeat(5, minmax(11rem, 1fr)); } }

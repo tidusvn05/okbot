@@ -58,6 +58,12 @@ pub(crate) enum Command {
     App(String),
     /// `/artifacts`: the newest pages and files made here, with Open buttons (ADR 0021).
     Artifacts,
+    /// `/workspace [enable|pause|resume|off|set …]`: a group workspace (ADR 0022).
+    Workspace(String),
+    /// `/workspaces`: every workspace (admins, direct chat).
+    Workspaces,
+    /// `/board [mine]`: the workspace's board with an Open button.
+    Board(String),
 }
 
 impl Command {
@@ -95,6 +101,9 @@ impl Command {
             "connections" => Some(Self::Connections),
             "app" | "apps" => Some(Self::App(rest)),
             "artifacts" | "artifact" => Some(Self::Artifacts),
+            "workspace" => Some(Self::Workspace(rest)),
+            "workspaces" => Some(Self::Workspaces),
+            "board" => Some(Self::Board(rest)),
             _ => None,
         }
     }
@@ -133,7 +142,9 @@ pub(crate) async fn execute(s: &Shared, command: Command, event: &InboundEvent) 
         },
         Command::Stop => "Nothing is running.".to_string(),
         // Sent by dispatch itself: its answer is a view.
-        Command::App(_) | Command::Artifacts => String::new(),
+        Command::App(_) | Command::Artifacts | Command::Board(_) => String::new(),
+        Command::Workspace(rest) => crate::workspace::command(s, &rest, event).await,
+        Command::Workspaces => crate::workspace::list(s, event).await,
         Command::Remember(_) | Command::Forget(_) | Command::Memories => {
             memory(s, command, event).await
         }
@@ -558,6 +569,7 @@ pub(crate) fn help_text(bot_name: &str) -> String {
          - `/pause <number>`, `/resume <number>`: stop or start a task; new routines start paused\n\
          - `/note <text>`: add a line to today's notes\n\
          - `/artifacts`: pages, tables and diagrams I made for you here\n\
+         - `/board`: in a workspace group, its tasks and status; `/workspace`: about workspaces\n\
          - `/app [name]`: open an app with everything at once (tasks, …); `/app logout` signs your browsers out\n\
          - `/pair <code>`: on a personal assistant, add this account to the owner's (`okbot pair`)\n\
          - `/roles`: your roles in this assistant\n\

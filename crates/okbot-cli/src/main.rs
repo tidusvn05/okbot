@@ -26,6 +26,7 @@ mod send;
 mod service;
 mod task;
 mod team;
+mod workspace;
 
 use std::path::PathBuf;
 use std::process::ExitCode;
@@ -95,6 +96,9 @@ enum Command {
     /// Pages and files the assistant made: list, show, export and delete them.
     #[command(subcommand, alias = "artifacts")]
     Artifact(artifact::ArtifactCommand),
+    /// Group workspaces: the groups whose tasks and status the bot tracks (ADR 0022).
+    #[command(subcommand, alias = "workspaces")]
+    Workspace(workspace::WorkspaceCommand),
     /// Show or set who the bot serves: `personal` (only you) or `team`.
     Profile(owner::ProfileArgs),
     /// Personal assistants: get a code to pair one of your chat accounts (`/pair <code>`).
@@ -195,6 +199,7 @@ async fn main() -> ExitCode {
         Command::History(command) => command.json(),
         Command::Task(command) => command.json(),
         Command::Artifact(command) => command.json(),
+        Command::Workspace(command) => command.json(),
         Command::People(command) => command.json(),
         _ => false,
     };
@@ -219,6 +224,7 @@ async fn main() -> ExitCode {
         Command::Memory(command) => memory::run(command).await,
         Command::Task(command) => task::run(command).await,
         Command::Artifact(command) => artifact::run(command).await,
+        Command::Workspace(command) => workspace::run(command).await,
         Command::Channel(command) => channel::run(command).await,
         Command::Profile(args) => owner::profile(&args),
         Command::Pair(args) => owner::pair(&args).await,

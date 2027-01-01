@@ -74,6 +74,7 @@ mod secret;
 mod store;
 mod task;
 mod webhook;
+mod workspace;
 
 pub use agent::{
     AgentBackend, AgentError, AgentProgress, AgentReply, AgentTurn, McpServer, ProgressFn, Resume,
@@ -90,7 +91,9 @@ pub use artifact::{
 pub use caps::{
     AgentCaps, ChannelCaps, LengthUnit, MarkdownDialect, ReplyMode, ToolPolicy, UiCaps,
 };
-pub use channel::{Channel, ChannelError, CommandInfo, CommandParam, InboundSink, SinkClosed};
+pub use channel::{
+    Channel, ChannelError, CommandInfo, CommandParam, InboundSink, SinkClosed, ThreadParent,
+};
 pub use chart::{
     Chart, ChartError, ChartKind, ChartRenderer, Image, MAX_BARS, MAX_CHART_LABEL, MAX_CHART_VALUE,
     MAX_COLUMNS, MAX_LINE_POINTS, MAX_SERIES, Series,
@@ -126,6 +129,10 @@ pub use task::{
     parse_time, sort_tasks,
 };
 pub use webhook::{WebhookHandler, WebhookRequest, WebhookResponse};
+pub use workspace::{
+    ApplyPolicy, Member, NewWorkItem, Priority, Project, WorkChange, WorkEvent, WorkItem,
+    WorkStatus, Workspace, WorkspaceError, WorkspaceMode, WorkspaceState, WorkspaceStore,
+};
 
 /// Re-exported so adapters use the same cancellation type as the runtime.
 pub use tokio_util::sync::CancellationToken;

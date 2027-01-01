@@ -618,7 +618,8 @@ fn permission_of(method: &str) -> Option<AppPermission> {
         | "tasks.snooze" | "tasks.cancel" => AppPermission::TasksWrite,
         _ => {
             return crate::app_data::permission_of(method)
-                .or_else(|| crate::app_artifacts::permission_of(method));
+                .or_else(|| crate::app_artifacts::permission_of(method))
+                .or_else(|| crate::app_workspace::permission_of(method));
         }
     })
 }
@@ -627,6 +628,7 @@ fn method_writes(method: &str) -> bool {
     method.starts_with("tasks.") && !matches!(method, "tasks.list" | "tasks.get")
         || crate::app_data::writes(method)
         || crate::app_artifacts::writes(method)
+        || crate::app_workspace::writes(method)
 }
 
 /// A field of a change: left alone, cleared or set.
@@ -695,6 +697,9 @@ impl Call<'_> {
             "tasks.resume" => self.set_status(TaskStatus::Open).await,
             "tasks.snooze" => self.snooze().await,
             m if m.starts_with("artifacts.") => crate::app_artifacts::run(self, method).await,
+            m if m.starts_with("work.") || m == "workspace.get" => {
+                crate::app_workspace::run(self, method).await
+            }
             _ => crate::app_data::run(self, method).await,
         }
     }

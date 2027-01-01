@@ -26,6 +26,8 @@ mod task_tools;
 mod tasks;
 mod template;
 mod tokens;
+mod workspace_tools;
+mod workspaces;
 
 use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
@@ -96,6 +98,7 @@ pub struct Knowledge {
     notes: memory::Notes,
     tasks: tasks::Tasks,
     artifacts: artifacts::Artifacts,
+    workspaces: workspaces::Workspaces,
     journal: journal::Journal,
     /// Serializes memory writes (one bot process owns its bundle).
     writes: tokio::sync::Mutex<()>,
@@ -144,6 +147,7 @@ impl Knowledge {
             bundle,
             notes: memory::Notes::new(&options.root),
             tasks: tasks::Tasks::new(&options.root, tz.clone()),
+            workspaces: workspaces::Workspaces::new(&options.root, tz.clone()),
             artifacts: artifacts::Artifacts::new(
                 &options.root,
                 tz.clone(),
@@ -860,6 +864,95 @@ impl okbot_core::ArtifactStore for Knowledge {
             move |s| s.delete(&who, &id),
         )
         .await
+    }
+}
+
+impl Knowledge {
+    async fn workspace_call<T: Send + 'static>(
+        &self,
+        write: Option<String>,
+        what: impl FnOnce(&workspaces::Workspaces) -> Result<T, okbot_core::WorkspaceError>
+        + Send
+        + 'static,
+    ) -> Result<T, okbot_core::WorkspaceError> {
+        let _guard = match write {
+            Some(_) => Some(self.writes.lock().await),
+            None => None,
+        };
+        let store = self.workspaces.clone();
+        let out = tokio::task::spawn_blocking(move || what(&store))
+            .await
+            .map_err(|e| okbot_core::WorkspaceError::Backend(Box::new(e)))??;
+        if let Some(message) = write {
+            self.after_write(message).await;
+        }
+        Ok(out)
+    }
+}
+
+#[async_trait]
+impl okbot_core::WorkspaceStore for Knowledge {
+    async fn workspaces(&self) -> Result<Vec<okbot_core::Workspace>, okbot_core::WorkspaceError> {
+        self.workspace_call(None, |s| Ok(s.all())).await
+    }
+
+    async fn save_workspace(
+        &self,
+        workspace: &okbot_core::Workspace,
+    ) -> Result<(), okbot_core::WorkspaceError> {
+        let w = workspace.clone();
+        let message = format!("workspaces: {} {} ({})", w.id, w.state, w.name);
+        self.workspace_call(Some(message), move |s| s.save(&w))
+            .await
+    }
+
+    async fn items(
+        &self,
+        workspace: &okbot_core::Workspace,
+    ) -> Result<Vec<okbot_core::WorkItem>, okbot_core::WorkspaceError> {
+        let w = workspace.clone();
+        self.workspace_call(None, move |s| Ok(s.items(&w))).await
+    }
+
+    async fn create_item(
+        &self,
+        workspace: &okbot_core::Workspace,
+        by: &str,
+        new: okbot_core::NewWorkItem,
+    ) -> Result<okbot_core::WorkItem, okbot_core::WorkspaceError> {
+        let (w, by) = (workspace.clone(), by.to_string());
+        let message = format!("workspaces: {} add item ({by})", w.id);
+        self.workspace_call(Some(message), move |s| {
+            s.create(&w, &by, new, jiff::Timestamp::now())
+        })
+        .await
+    }
+
+    async fn update_item(
+        &self,
+        workspace: &okbot_core::Workspace,
+        id: &str,
+        by: &str,
+        change: okbot_core::WorkChange,
+    ) -> Result<okbot_core::WorkItem, okbot_core::WorkspaceError> {
+        let (w, id, by) = (workspace.clone(), id.to_string(), by.to_string());
+        let message = format!("workspaces: {} change {id} ({by})", w.id);
+        self.workspace_call(Some(message), move |s| {
+            s.update(&w, &id, &by, change, jiff::Timestamp::now())
+        })
+        .await
+    }
+
+    async fn delete_item(
+        &self,
+        workspace: &okbot_core::Workspace,
+        id: &str,
+        by: &str,
+    ) -> Result<okbot_core::WorkItem, okbot_core::WorkspaceError> {
+        let (w, id) = (workspace.clone(), id.to_string());
+        let message = format!("workspaces: {} delete {id} ({by})", w.id);
+        self.workspace_call(Some(message), move |s| s.delete(&w, &id))
+            .await
     }
 }
 

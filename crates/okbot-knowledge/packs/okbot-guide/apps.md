@@ -29,6 +29,7 @@ Built-in apps:
 | `automations` | each `[[automation]]`, its trigger and latest runs and errors (administrators only) | `/app automations` |
 | `connections` | your connected accounts (`/connect`), never their tokens; from a direct chat only | `/app connections` |
 | `artifacts` | pages, documents, tables and diagrams the assistant made (see Artifacts below): view, versions, download, rename, delete | the Open button under an answer, `/app artifacts [id]` |
+| `workspace` | a workspace group's items as a board by status, a list with subtasks, and each item with its history (see [Group workspaces](workspaces.md)) | `/board` in the group |
 
 An app built on something the bot does not keep (no knowledge base, no tasks) is not offered.
 

@@ -387,6 +387,7 @@ mod tests {
             memory: None,
             tasks: None,
             artifacts: None,
+            workspaces: None,
             renderer: Arc::new(PlainRenderer),
             charts: None,
             clock: Arc::new(SystemClock),

@@ -48,6 +48,8 @@ pub(crate) struct PromptInput<'a> {
     pub(crate) interactive: bool,
     /// The apps its views may open here (ADR 0019), as a line for the prompt.
     pub(crate) apps: Option<&'a str>,
+    /// The workspace this group is (ADR 0022), as a note for the prompt.
+    pub(crate) workspace: Option<&'a str>,
 }
 
 /// The system prompt and the conversation prompt.
@@ -207,6 +209,9 @@ pub(crate) fn build(input: &PromptInput<'_>) -> Prompt {
     if let Some(note) = input.peer {
         section(&mut system, "team", note);
     }
+    if let Some(note) = input.workspace {
+        section(&mut system, "workspace", note);
+    }
     section(&mut system, "accounts", &accounts(input.not_connected));
 
     // History: keep the new messages, then as many older ones as fit the budget.
@@ -284,6 +289,7 @@ mod tests {
             peer: None,
             interactive: false,
             apps: None,
+            workspace: None,
         }
     }
 

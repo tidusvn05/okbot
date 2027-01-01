@@ -67,6 +67,9 @@ pub const BUILTIN_COMMANDS: &[&str] = &[
     "apps",
     "artifacts",
     "artifact",
+    "workspace",
+    "workspaces",
+    "board",
 ];
 
 /// Roles every bot has: `[bot] admins` (and the owner of a personal bot), and everyone it answers.

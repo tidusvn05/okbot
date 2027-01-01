@@ -5,9 +5,9 @@ use okbot_core::Requester;
 
 use crate::paths;
 
-/// The scope for `who`: shared folders, the room's notes, tasks and artifacts, and the user's own
-/// profile, notes, tasks and artifacts. Artifact versions are never indexed (`.okbaseignore`), so
-/// only their titles and summaries are found.
+/// The scope for `who`: shared folders, the room's notes, tasks, artifacts and workspace items,
+/// and the user's own profile, notes, tasks and artifacts. Artifact versions are never indexed
+/// (`.okbaseignore`), so only their titles and summaries are found.
 ///
 /// okbase's `deny` always wins over `allow`, so the scope is an allow-list: memory of other users
 /// and rooms simply never matches.
@@ -19,7 +19,7 @@ pub(crate) fn for_requester(who: &Requester) -> Scope {
         .collect();
     let mut owned = vec![paths::room_dir(channel, &who.conversation.room)];
     owned.extend(paths::personal_dirs(who));
-    for area in ["tasks", "notes", "artifacts"] {
+    for area in ["tasks", "notes", "artifacts", "workspaces"] {
         let dirs: Vec<String> = owned.iter().map(|d| paths::in_area(area, d)).collect();
         patterns.extend(dirs);
     }
